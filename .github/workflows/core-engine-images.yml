@@ -17,6 +17,9 @@ on:
       - 'core-engine/**'
       - '.github/workflows/core-engine-images.yml'
   workflow_dispatch:
+  # Called by deploy.yml on a version tag, so a deploy always runs images built
+  # from exactly the tagged commit (tagged with its SHA below).
+  workflow_call:
 
 permissions:
   contents: read

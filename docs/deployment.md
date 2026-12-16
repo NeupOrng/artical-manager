@@ -123,13 +123,15 @@ admin API (4434) is never routed anywhere.
 The VPS never builds. `.github/workflows/core-engine-images.yml` runs the unit
 tests, then builds `artical-api`, `artical-worker` and `artical-ops` for
 `linux/amd64` and pushes them to `ghcr.io/<owner>/` on every push to `main`
-that touches `core-engine/`.
+that touches `core-engine/`, and for every deploy tag (§8), where they are
+tagged with the commit SHA the deploy runs.
 
 1. Merge to `main` (or run the workflow by hand: Actions → *core-engine images*
    → *Run workflow*). Wait for it to go green.
-2. Packages are private by default. Create a token the VPS can pull with:
-   GitHub → Settings → Developer settings → **Personal access tokens (classic)**
-   → scope **`read:packages` only**. Keep it for §5.6.
+2. Packages are private by default. Tag deploys (§8) log the VPS in with the
+   job's own short-lived token and log out again, so no token is stored. Only a
+   **hand** deploy needs one: GitHub → Settings → Developer settings →
+   **Personal access tokens (classic)** → scope **`read:packages` only** (§5.6).
 
 ## 5. The VPS
 
@@ -281,19 +283,84 @@ Secrets** (*Secret* where marked), then redeploy once:
    media token. Publish it, open it on the site, and paste the article URL into
    Facebook's Sharing Debugger to check the preview.
 
-## 8. Routine deploys
+## 8. Routine deploys — push a version tag
 
-On the VPS, after the images workflow for your commit is green:
+Decided 2026-12-16: production deploys **only** from a version tag on `main`,
+and production secrets live in the GitHub **`production` environment**, not on
+the server. `.github/workflows/deploy.yml`:
+
 ```bash
-cd ~/artical-manager && infrastructure/deploy/deploy.sh
+git checkout main && git pull && git tag v1.4.0 && git push origin v1.4.0
 ```
-Pulls the code and images, migrates, restarts what changed, prunes old images.
-The frontends redeploy themselves from Git on every push.
 
-**Rollback:** set `IMAGE_TAG=<an earlier commit SHA>` in `.env` and run the
-deploy again. Migrations are additive-first (`core-engine/docs/database-and-migrations.md`),
-so older code runs against a newer schema; a migration is never rolled back
-automatically.
+1. **guard** — the tag must point at a commit on `main`; anything else stops.
+2. **images** — tests, then `artical-api/-worker/-ops` built from exactly that
+   commit and tagged with its SHA (`core-engine-images.yml`, called).
+3. **backend** — renders `.env` from the environment
+   (`infrastructure/deploy/render-env.sh`), installs it on the VPS
+   (`install-env.sh`), checks out the tagged commit there, runs `deploy.sh`
+   with `IMAGE_TAG=<sha>`, then checks `https://API/health/ready`.
+4. **backoffice** — builds the admin for Workers and runs `wrangler deploy`
+   on `ADMIN`, passing both `NUXT_*` vars (wrangler deletes vars it is not given).
+
+The server's `.env` is now **generated**: edit the GitHub environment, then
+tag (or re-run) a deploy. A hand edit on the VPS survives only until the next
+deploy. The previous file is kept as `.env.prev`.
+
+**Values that can never change** — `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+`POSTGRES_DB`, `KRATOS_CIPHER_SECRET`. `install-env.sh` compares them with the
+installed file and refuses the whole deploy, naming the key, if a GitHub secret
+differs. A mistyped secret is a failed deploy, not an outage. Changing one on
+purpose is a manual operation on the server.
+
+Every value is written single-quoted, which Compose reads literally — a `$`
+in a secret stays a `$`. (Unquoted, Compose turns `$$` into `$`; that is how
+the first admin password changed on its way into Kratos.)
+
+### 8.1 The `production` environment
+
+Settings → Environments → `production`.
+
+| Variables | Value |
+|---|---|
+| `VPS_HOST` / `VPS_USER` | the VPS IP / `deploy` |
+| `VPS_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <ip>` output, **checked against the fingerprint you already trust** |
+| `API_ORIGIN` | `https://API` |
+| `ADMIN_ORIGIN` | `https://ADMIN` |
+| `TECH_SITE_DOMAIN` / `GAMING_SITE_DOMAIN` | bare hostnames |
+| `POSTGRES_USER` / `POSTGRES_DB` | `artical` / `artical` |
+| `S3_ENDPOINT` / `S3_BUCKET` / `MEDIA_PUBLIC_BASE_URL` | §3.1, §3.3 |
+| `BACKUP_S3_BUCKET` | §3.2 |
+| `BACKUP_HOUR_UTC` / `BACKUP_RETENTION_DAYS` | optional — `19` / `14` |
+| `KRATOS_SMTP_FROM` / `UMAMI_ADMIN_USERNAME` | `no-reply@<domain>` / `admin` |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard |
+
+| Secrets | Value |
+|---|---|
+| `VPS_SSH_KEY` | private half of a key **used only by GitHub**, its public half in `deploy`'s `authorized_keys` — revocable without locking you out |
+| `CLOUDFLARE_API_TOKEN` | API token, template *Edit Cloudflare Workers*, this account and zone only |
+| `POSTGRES_PASSWORD`, `KRATOS_CIPHER_SECRET` | **copied from the server's existing `.env`** — never newly generated after the first deploy |
+| `KRATOS_COOKIE_SECRET`, `HYDRA_SYSTEM_SECRET`, `UMAMI_APP_SECRET`, `UMAMI_ADMIN_PASSWORD`, `TECH_TENANT_KEY`, `GAMING_TENANT_KEY` | from the existing `.env` (changing the cookie secret logs everyone out; the tenant keys must match the sites' Workers) |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | §3.3 |
+| `CLOUDFLARE_TUNNEL_TOKEN` | §3.4 |
+| `KRATOS_SMTP_URI` | §5.7 |
+
+`SUPER_ADMIN_*` are not here on purpose: only `deploy.sh --bootstrap` reads
+them, and CI never bootstraps.
+
+### 8.2 Rollback
+
+Actions → **deploy** → *Run workflow* → under *Use workflow from*, pick the
+earlier **tag**. It redeploys that commit and its images. Migrations are
+additive-first (`core-engine/docs/database-and-migrations.md`), so older code
+runs against a newer schema; a migration is never rolled back automatically.
+
+### 8.3 By hand (break-glass)
+
+GitHub down, or debugging on the box: `cd ~/artical-manager &&
+infrastructure/deploy/deploy.sh` still works against the installed `.env`.
+`DEPLOY_SKIP_PULL=1` uses images already on the server (how the first deploy
+ran, before images existed in GHCR).
 
 ## 9. Backups and restore
 

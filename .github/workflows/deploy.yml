@@ -1,0 +1,199 @@
+# Production deploy, triggered by a version tag on main:
+#
+#   git tag v1.4.0 && git push origin v1.4.0
+#
+# 1. guard       the tag must point at a commit on main
+# 2. images      tests + api/worker/ops images for that commit (core-engine-images.yml)
+# 3. backend     renders .env from the `production` environment, installs it on
+#                the VPS (refusing changes to values that can never change),
+#                checks out the tagged commit there and runs deploy.sh
+# 4. backoffice  builds the Nuxt admin for Workers and deploys it
+#
+# Rollback: Actions -> deploy -> Run workflow -> "Use workflow from" an older
+# tag. Migrations are additive-first, so older code runs on a newer schema.
+#
+# Everything this needs is in Settings -> Environments -> production; the list
+# and how each value was made are in docs/deployment.md §8.
+
+name: deploy
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# One production deploy at a time, never cancelled half-way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Only tags on main deploy
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            echo "::error::Deploys run from a tag. Pick a tag under 'Use workflow from', not a branch."
+            exit 1
+          fi
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME ($GITHUB_SHA) is not on main. Merge first, then tag main."
+            exit 1
+          fi
+
+  images:
+    needs: guard
+    uses: ./.github/workflows/core-engine-images.yml
+    permissions:
+      contents: read
+      packages: write
+
+  backend:
+    needs: images
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VPS_HOST: ${{ vars.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER }}
+      API_ORIGIN: ${{ vars.API_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render .env
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          ADMIN_ORIGIN: ${{ vars.ADMIN_ORIGIN }}
+          TECH_SITE_DOMAIN: ${{ vars.TECH_SITE_DOMAIN }}
+          GAMING_SITE_DOMAIN: ${{ vars.GAMING_SITE_DOMAIN }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_HOUR_UTC: ${{ vars.BACKUP_HOUR_UTC }}
+          BACKUP_RETENTION_DAYS: ${{ vars.BACKUP_RETENTION_DAYS }}
+          KRATOS_SMTP_FROM: ${{ vars.KRATOS_SMTP_FROM }}
+          UMAMI_ADMIN_USERNAME: ${{ vars.UMAMI_ADMIN_USERNAME }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          TECH_TENANT_KEY: ${{ secrets.TECH_TENANT_KEY }}
+          GAMING_TENANT_KEY: ${{ secrets.GAMING_TENANT_KEY }}
+          KRATOS_COOKIE_SECRET: ${{ secrets.KRATOS_COOKIE_SECRET }}
+          KRATOS_CIPHER_SECRET: ${{ secrets.KRATOS_CIPHER_SECRET }}
+          HYDRA_SYSTEM_SECRET: ${{ secrets.HYDRA_SYSTEM_SECRET }}
+          KRATOS_SMTP_URI: ${{ secrets.KRATOS_SMTP_URI }}
+          UMAMI_APP_SECRET: ${{ secrets.UMAMI_APP_SECRET }}
+          UMAMI_ADMIN_PASSWORD: ${{ secrets.UMAMI_ADMIN_PASSWORD }}
+        run: |
+          umask 077
+          # GHCR names must be lowercase; repository owners may not be.
+          export IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/artical"
+          infrastructure/deploy/render-env.sh > "$RUNNER_TEMP/production.env"
+
+      - name: SSH to the VPS
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          # Pinned host key: never trust-on-first-use from a CI runner.
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host vps
+            HostName $VPS_HOST
+            User $VPS_USER
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 20
+          EOF
+          ssh vps true
+
+      - name: Check out the tagged commit on the VPS
+        # By SHA, not tag name: it is what was tested and built, and it can
+        # carry no shell metacharacters into the remote command.
+        run: |
+          # shellcheck disable=SC2029  # $GITHUB_SHA is meant to expand here, on the runner
+          ssh vps "cd artical-manager && git fetch --quiet --tags --force origin && git checkout --quiet --detach $GITHUB_SHA && git log --oneline -1"
+
+      - name: Install .env
+        run: |
+          # Paths are relative to the deploy user's home, where ssh starts.
+          ssh vps 'umask 077 && cat > artical-manager/infrastructure/env/.env.incoming' < "$RUNNER_TEMP/production.env"
+          rm -f "$RUNNER_TEMP/production.env"
+          ssh vps 'artical-manager/infrastructure/deploy/install-env.sh infrastructure/env/.env.incoming'
+
+      - name: Registry login on the VPS
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # shellcheck disable=SC2029  # $GITHUB_ACTOR is meant to expand here, on the runner
+          printf '%s' "$GHCR_TOKEN" | ssh vps "docker login ghcr.io -u $GITHUB_ACTOR --password-stdin"
+
+      - name: Deploy
+        run: ssh vps 'cd artical-manager && DEPLOY_SKIP_GIT=1 infrastructure/deploy/deploy.sh'
+
+      - name: Registry logout on the VPS
+        if: always()
+        run: ssh vps 'docker logout ghcr.io' || true
+
+      - name: Health through the tunnel
+        run: |
+          for _ in $(seq 1 12); do
+            if curl -fsS "$API_ORIGIN/health/ready"; then echo; exit 0; fi
+            sleep 5
+          done
+          echo "::error::$API_ORIGIN/health/ready did not answer ok within a minute"
+          exit 1
+
+  backoffice:
+    needs: backend
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backoffice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+        env:
+          NITRO_PRESET: cloudflare_module
+      - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_ORIGIN: ${{ vars.ADMIN_ORIGIN }}
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+        # Both vars every time: without --keep-vars, wrangler deletes vars it
+        # is not given. They are addresses, not secrets.
+        run: >
+          npx --yes wrangler@4 deploy
+          --domain "${ADMIN_ORIGIN#https://}"
+          --var "NUXT_API_BASE_URL:$API_ORIGIN"
+          --var "NUXT_KRATOS_PUBLIC_URL:$API_ORIGIN/.ory"
