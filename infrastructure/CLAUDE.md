@@ -8,12 +8,13 @@ root `CLAUDE.md`.
 Only `core-engine` deploys from here. `/admin` and `/websites/*` run on managed
 hosting in production and are **not** in `docker-compose.yml`.
 
-**Two compose files, on purpose:**
+**Three compose files, on purpose:**
 
 | File | Contents | Used by |
 |---|---|---|
-| `docker-compose.yml` | core-engine only — what actually ships to the VPS | `task up`, deploys |
+| `docker-compose.yml` | core-engine — the base both dev and production build on | `task up`, `task dev`, deploys |
 | `docker-compose.sites.yml` | the three frontends — both tenant sites **and the backoffice** — **dev only, never deployed** | `task dev` |
+| `docker-compose.prod.yml` | production override: prebuilt GHCR images, **no published ports**, Cloudflare Tunnel, nightly backup, rendered Ory config, 2 GB sizing; MinIO/mail catcher off | `deploy/deploy.sh` — see `../docs/deployment.md` |
 
 `task dev` layers both so local development is one command and one
 `docker compose ps`; `task up` gives you the production-shaped stack alone. Keep

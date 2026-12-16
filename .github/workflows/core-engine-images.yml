@@ -1,0 +1,83 @@
+# Builds the core-engine images the VPS runs, so the VPS (1 core, 2 GB) never
+# compiles anything. Pushes to GitHub Container Registry:
+#
+#   ghcr.io/<owner>/artical-api      the HTTP API
+#   ghcr.io/<owner>/artical-worker   the polled media worker
+#   ghcr.io/<owner>/artical-ops      migrations + bootstrap seeds (one-off jobs)
+#
+# Tags: `latest` and the commit SHA. Deploy pins IMAGE_TAG in the VPS .env if
+# you want a specific build; otherwise `latest`. See docs/deployment.md.
+
+name: core-engine images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'core-engine/**'
+      - '.github/workflows/core-engine-images.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: core-engine-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit -p tsconfig.json
+      - run: pnpm exec vitest run
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: api
+            target: runtime
+            app: api
+          - name: worker
+            target: runtime
+            app: worker
+          - name: ops
+            target: ops
+            app: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # GHCR image names must be lowercase; repository owners may not be.
+      - id: prefix
+        run: echo "value=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/artical" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: core-engine
+          target: ${{ matrix.target }}
+          build-args: APP=${{ matrix.app }}
+          # InterServer KVM slices are x86_64.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.prefix.outputs.value }}-${{ matrix.name }}:latest
+            ${{ steps.prefix.outputs.value }}-${{ matrix.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Deploy (or update) the backend on the VPS. Run from anywhere inside the repo
+# checkout on the server:
+#
+#   infrastructure/deploy/deploy.sh               routine deploy
+#   infrastructure/deploy/deploy.sh --bootstrap   first deploy: also creates the
+#                                                 platform admin and connects
+#                                                 the sites to analytics
+#
+# Pulls prebuilt images (never builds), creates missing databases, runs
+# migrations, starts everything. Safe to re-run. See docs/deployment.md.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+ENV_FILE="${ENV_FILE:-infrastructure/env/.env}"
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "missing $ENV_FILE — copy infrastructure/env/.env.production.example and fill it in" >&2
+  exit 1
+fi
+
+dc() {
+  docker compose --env-file "$ENV_FILE" \
+    -f infrastructure/compose/docker-compose.yml \
+    -f infrastructure/compose/docker-compose.prod.yml \
+    "$@"
+}
+
+bootstrap=false
+[[ "${1:-}" == "--bootstrap" ]] && bootstrap=true
+
+step() { echo; echo "==> $*"; }
+
+step "validating config"
+dc config --quiet
+
+# DEPLOY_SKIP_PULL=1 skips both pulls: for rehearsing with locally built images.
+if [[ "${DEPLOY_SKIP_PULL:-}" != 1 ]]; then
+  step "updating the checkout"
+  git pull --ff-only
+
+  step "pulling images"
+  dc pull --quiet --ignore-buildable
+fi
+
+step "creating missing databases"
+dc up -d postgres
+dc run --rm db-init
+
+step "migrating"
+dc run --rm ops
+
+step "site tenants (idempotent)"
+dc run --rm ops pnpm run db:seed:tenants
+
+step "starting the stack"
+dc up -d --remove-orphans --wait
+
+if $bootstrap; then
+  step "platform admin (idempotent)"
+  dc run --rm ops pnpm run db:seed:admin
+  step "analytics provisioning (idempotent)"
+  dc run --rm ops pnpm run analytics:provision
+fi
+
+step "cleaning old images"
+docker image prune -f >/dev/null
+
+step "status"
+dc ps --format 'table {{.Service}}\t{{.Status}}'
+echo
+echo "done. Health from inside: docker compose ... exec api wget -qO- http://localhost:3000/health/ready"

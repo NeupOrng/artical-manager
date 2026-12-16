@@ -1,0 +1,227 @@
+# Production override for the VPS — layered on docker-compose.yml:
+#
+#   docker compose --env-file infrastructure/env/.env \
+#     -f infrastructure/compose/docker-compose.yml \
+#     -f infrastructure/compose/docker-compose.prod.yml up -d
+#
+# (`infrastructure/deploy/deploy.sh` runs exactly that.) Full procedure:
+# docs/deployment.md.
+#
+# What changes against the base file, and why:
+#   - NOTHING publishes a port. The only way in is the Cloudflare Tunnel
+#     (cloudflared -> kong:8000). Docker-published ports bypass ufw, so "the
+#     firewall will block it" is not true on a Docker host — not publishing is.
+#   - api/worker run PREBUILT images from GHCR. The VPS (1 core, 2 GB) never
+#     compiles anything.
+#   - MinIO and the mail catcher do not run: media is on R2, mail goes to a
+#     real SMTP provider.
+#   - Kratos and Oathkeeper read a RENDERED copy of their config, with every
+#     http://localhost:3001 replaced by the real admin origin (ory-config).
+#   - Memory is sized for 2 GB: one Kong worker, small Postgres buffers.
+#   - Every required production value uses ${VAR:?}, so a missing one stops
+#     `up` with its name instead of starting a half-configured stack.
+
+x-logging: &logging
+  # Docker keeps container logs forever by default; on a 30 GB disk that is an
+  # outage on a timer.
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  postgres:
+    ports: !reset []
+    logging: *logging
+    # Sized for a 2 GB box shared with everything else. Measured idle ~80 MB.
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c effective_cache_size=384MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=64MB
+      -c max_connections=60
+
+  redis:
+    ports: !reset []
+    logging: *logging
+
+  # Local-dev only services, switched off here.
+  minio:
+    profiles: ['local-only']
+  minio-init:
+    profiles: ['local-only']
+  mailslurper:
+    profiles: ['local-only']
+
+  api:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX, e.g. ghcr.io/<owner>/artical}-api:${IMAGE_TAG:-latest}
+    build: !reset null
+    ports: !reset []
+    logging: *logging
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SWAGGER_ENABLED: 'false'
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT (R2)}
+      S3_SIGNING_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      S3_REGION: auto
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?set MEDIA_PUBLIC_BASE_URL (https://media.<domain>)}
+
+  worker:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}-worker:${IMAGE_TAG:-latest}
+    build: !reset null
+    logging: *logging
+    environment:
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT (R2)}
+      S3_SIGNING_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      S3_REGION: auto
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?set MEDIA_PUBLIC_BASE_URL}
+
+  # One-off jobs: migrations and bootstrap seeds. Never started by `up`.
+  #   docker compose ... run --rm ops                       (migrations)
+  #   docker compose ... run --rm ops pnpm run db:seed:tenants
+  ops:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}-ops:${IMAGE_TAG:-latest}
+    profiles: ['ops']
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
+      KRATOS_ADMIN_URL: http://kratos:4434
+      UMAMI_URL: http://umami:3000
+      TECH_SITE_DOMAIN: ${TECH_SITE_DOMAIN:?set TECH_SITE_DOMAIN, e.g. tech.<domain>}
+      GAMING_SITE_DOMAIN: ${GAMING_SITE_DOMAIN:?set GAMING_SITE_DOMAIN, e.g. gaming.<domain>}
+      SUPER_ADMIN_USERNAME: ${SUPER_ADMIN_USERNAME}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL}
+      SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD}
+      UMAMI_ADMIN_USERNAME: ${UMAMI_ADMIN_USERNAME}
+      UMAMI_ADMIN_PASSWORD: ${UMAMI_ADMIN_PASSWORD}
+
+  # Renders the Ory config for this deployment's admin origin. Kratos does no
+  # ${VAR} substitution in its YAML (see ory/kratos/kratos.yml), so the
+  # committed dev file stays the single source and production gets a copy with
+  # the URLs swapped — the same idea as kong-config.
+  ory-config:
+    image: alpine:3.21
+    restart: 'no'
+    logging: *logging
+    environment:
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:?set ADMIN_ORIGIN, e.g. https://admin.<domain>}
+    volumes:
+      - ../ory:/src:ro
+      - ory-rendered:/out
+    entrypoint: >
+      /bin/sh -c '
+      set -e;
+      host=$${ADMIN_ORIGIN#*://}; host=$${host%%/*};
+      rm -rf /out/kratos /out/oathkeeper;
+      cp -R /src/kratos /src/oathkeeper /out/;
+      sed -i "s#http://localhost:3001#$$ADMIN_ORIGIN#g; s#^\(    domain:\) localhost#\1 $$host#" /out/kratos/kratos.yml;
+      sed -i "s#http://localhost:3001#$$ADMIN_ORIGIN#g" /out/oathkeeper/oathkeeper.yml;
+      if grep -rq --include="*.yml" --include="*.yaml" --include="*.json" "localhost:3001" /out/kratos /out/oathkeeper; then echo "unrendered localhost URL left" >&2; exit 1; fi;
+      echo "ory config rendered for $$ADMIN_ORIGIN (cookie domain $$host)"'
+
+  kratos-migrate:
+    logging: *logging
+
+  kratos:
+    ports: !reset []
+    logging: *logging
+    depends_on:
+      ory-config:
+        condition: service_completed_successfully
+    environment:
+      # A real provider. Kratos mails only recovery and verification links;
+      # author invites are copy-a-link and need no mail. See docs/deployment.md.
+      COURIER_SMTP_CONNECTION_URI: ${KRATOS_SMTP_URI:?set KRATOS_SMTP_URI (see docs/deployment.md)}
+      COURIER_SMTP_FROM_ADDRESS: ${KRATOS_SMTP_FROM:?set KRATOS_SMTP_FROM, e.g. no-reply@<domain>}
+    volumes: !override
+      - ory-rendered:/etc/config:ro
+
+  oathkeeper:
+    logging: *logging
+    depends_on:
+      ory-config:
+        condition: service_completed_successfully
+      kratos:
+        condition: service_healthy
+    volumes: !override
+      - ory-rendered:/etc/config:ro
+
+  kong-config:
+    logging: *logging
+
+  kong:
+    ports: !reset []
+    logging: *logging
+    environment:
+      # One nginx worker: Kong starts one per core by default, and each costs
+      # ~100 MB. Measured 760 MB on a many-core laptop.
+      KONG_NGINX_WORKER_PROCESSES: '1'
+      KONG_MEM_CACHE_SIZE: 64m
+      # The only client Kong ever sees is cloudflared, so the reader's address
+      # comes from Cloudflare's header. Safe to trust wholesale precisely
+      # because no port is published — nothing else can reach Kong.
+      KONG_TRUSTED_IPS: 0.0.0.0/0,::/0
+      KONG_REAL_IP_HEADER: CF-Connecting-IP
+
+  db-init:
+    logging: *logging
+
+  umami:
+    ports: !reset []
+    logging: *logging
+
+  # The only way in. Outbound connection to Cloudflare; the public hostname
+  # api.<domain> -> http://kong:8000 is configured in the Cloudflare dashboard.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    restart: unless-stopped
+    logging: *logging
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      kong:
+        condition: service_healthy
+
+  # Nightly pg_dump of every database to a PRIVATE R2 bucket — never the media
+  # bucket, which is public through its custom domain. See ../backup/backup.sh.
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_DATABASES: ${POSTGRES_DB} kratos umami
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-19}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-${S3_ENDPOINT}}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (a private bucket)}
+    volumes:
+      - ../backup/backup.sh:/backup.sh:ro
+    entrypoint: ['/bin/sh', '/backup.sh']
+    command: ['schedule']
+
+volumes:
+  ory-rendered:

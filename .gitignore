@@ -20,6 +20,7 @@ build/
 .cache/
 .turbo/
 .vercel/
+.wrangler/
 *.tsbuildinfo
 
 # ---------------------------------------------------------------------------
@@ -35,6 +36,7 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.production.example
 infrastructure/env/*.env
 !infrastructure/env/*.env.example
 *.pem

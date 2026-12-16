@@ -1,4 +1,5 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import { tenants } from '../schema';
 
@@ -13,23 +14,29 @@ import { tenants } from '../schema';
  *
  * A bootstrap step, like db:seed:admin — not demo content. It inserts no
  * categories, authors or articles; site admins create those in the backoffice.
- * Idempotent: an existing row is left exactly as it is.
+ * Idempotent: re-running never duplicates a tenant.
  *
  * The demo seed (index.ts) builds on these same identities.
  *
- * Domains are LOCAL PLACEHOLDERS until each site's real domain is decided.
+ * Domains: TECH_SITE_DOMAIN / GAMING_SITE_DOMAIN when set (production), else
+ * local placeholders. Analytics provisioning matches a site to its Umami
+ * website by this domain, so set the real ones BEFORE `deploy.sh --bootstrap`.
+ * When the variable is set, an existing row's domain is updated to it; nothing
+ * else about an existing row is ever touched.
  */
 export const SITE_TENANTS = {
   technology: {
     id: '0198f000-0000-7000-8000-000000000001',
     name: 'Technology Site',
-    domain: 'technology-site.localhost',
+    domain: process.env.TECH_SITE_DOMAIN || 'technology-site.localhost',
+    domainEnv: 'TECH_SITE_DOMAIN',
     nicheLabel: 'technology',
   },
   gaming: {
     id: '0198f000-0000-7000-8000-000000000002',
     name: 'Gaming Site',
-    domain: 'gaming-site.localhost',
+    domain: process.env.GAMING_SITE_DOMAIN || 'gaming-site.localhost',
+    domainEnv: 'GAMING_SITE_DOMAIN',
     nicheLabel: 'gaming',
   },
 } as const;
@@ -50,7 +57,11 @@ async function main(): Promise<void> {
         .values({ id: t.id, name: t.name, domain: t.domain, nicheLabel: t.nicheLabel })
         .onConflictDoNothing()
         .returning({ id: tenants.id });
-      console.log(`${inserted.length ? 'created' : 'kept   '}  ${t.name.padEnd(16)} ${t.id}`);
+      if (inserted.length === 0 && process.env[t.domainEnv]) {
+        await db.update(tenants).set({ domain: t.domain }).where(eq(tenants.id, t.id));
+      }
+      const verb = inserted.length ? 'created' : 'kept   ';
+      console.log(`${verb}  ${t.name.padEnd(16)} ${t.id}  ${t.domain}`);
     }
   } finally {
     await client.end();

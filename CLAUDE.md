@@ -105,6 +105,9 @@ Consequences that must hold in code:
 - With ISR + stale-while-revalidate, the public sites keep serving during a VPS
   outage. Backend downtime means "authors can't log in and publishes run late",
   not "the sites are down". Preserve that property.
+  **Not true yet (found 2026-12-16):** Nitro implements `isr` only on Vercel
+  and Netlify, so on Cloudflare Workers — and on Node — nothing is cached and
+  the sites go down with the VPS. See `docs/deployment.md` §10.
 - Managed hosts cap request body size (~4.5 MB on typical serverless functions).
   **Media uploads must go browser → object storage (R2 / MinIO) via presigned URL**, never proxied
   through a frontend server route.
@@ -384,6 +387,7 @@ Do not implement these without asking.
 | `websites/CLAUDE.md` | What the public sites do, OG spec, ISR/revalidation contract |
 | `websites/*/CLAUDE.md` | Per-tenant domain knowledge |
 | `infrastructure/CLAUDE.md` | Compose topology, gateway/identity config, backups, monitoring |
+| `docs/deployment.md` | **Production deployment** — Cloudflare (R2, Tunnel, Workers), the VPS, first deploy, routine deploys, backups and restore, known gaps |
 | `/api` | Bruno collection — the live shape of every endpoint |
 | `docs/proposals/` | Approved plans not yet built. Read the relevant one before implementing it; once built, the docs it names become the source of truth. Open: `authors-management.md`. Built and kept as history: `dashboard-analytics-umami.md`. |
 | `core-engine/docs/readership-analytics.md` | View recording, dashboard analytics, Umami: the two stores, isolation, verified API facts, operating tasks |
