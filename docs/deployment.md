@@ -212,6 +212,9 @@ Notes:
 - `MEDIA_PUBLIC_BASE_URL` — `https://MEDIA`, no bucket name after it.
 - `TECH_TENANT_KEY` / `GAMING_TENANT_KEY` — the same values go into the sites'
   Workers in §6.
+- `KRATOS_CIPHER_SECRET` — **exactly 32 characters** (`… | cut -c1-32`), not
+  40: Kratos refuses to start with a longer one, and prints the rejected value
+  in its log. It can never change once Kratos has encrypted anything.
 - `KRATOS_SMTP_URI` — any SMTP provider's `smtps://user:pass@host:465/`. Only
   password recovery and email verification send mail. With no provider yet,
   `smtp://noop:noop@localhost:25/` is a deliberate stopgap: recovery mail fails

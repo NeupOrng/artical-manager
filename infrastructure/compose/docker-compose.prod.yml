@@ -131,7 +131,7 @@ services:
       cp -R /src/kratos /src/oathkeeper /out/;
       sed -i "s#http://localhost:3001#$$ADMIN_ORIGIN#g; s#^\(    domain:\) localhost#\1 $$host#" /out/kratos/kratos.yml;
       sed -i "s#http://localhost:3001#$$ADMIN_ORIGIN#g" /out/oathkeeper/oathkeeper.yml;
-      if grep -rq --include="*.yml" --include="*.yaml" --include="*.json" "localhost:3001" /out/kratos /out/oathkeeper; then echo "unrendered localhost URL left" >&2; exit 1; fi;
+      if find /out/kratos /out/oathkeeper -type f \( -name "*.yml" -o -name "*.yaml" -o -name "*.json" \) -exec grep -l "localhost:3001" {} + | grep -q .; then echo "unrendered localhost URL left" >&2; exit 1; fi;
       echo "ory config rendered for $$ADMIN_ORIGIN (cookie domain $$host)"'
 
   kratos-migrate:

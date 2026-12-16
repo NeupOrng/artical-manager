@@ -5,14 +5,18 @@
 # never see X-Kratos-Identity-Id at all.
 #
 # The `url` field matches what Oathkeeper receives from Kong, which is the
-# original path against Oathkeeper's own host:port.
+# original path against Oathkeeper's own host:port. The scheme is `https?`
+# because Oathkeeper takes it from X-Forwarded-Proto: plain http in local dev,
+# but https in production, where Cloudflare sets it and Kong passes it on.
+# Matching http:// alone 404s every admin request in production with "Requested
+# url does not match any rules" — found on the first real deploy, 2026-12-16.
 
 # -----------------------------------------------------------------------------
 # Admin API. Requires a valid Kratos session; injects the identity id.
 # -----------------------------------------------------------------------------
 - id: admin-api
   match:
-    url: "http://<[^/]+>/admin/v1/<.*>"
+    url: "<https?>://<[^/]+>/admin/v1/<.*>"
     methods:
       - GET
       - POST
@@ -39,7 +43,7 @@
 # -----------------------------------------------------------------------------
 - id: admin-api-preflight
   match:
-    url: "http://<[^/]+>/admin/v1/<.*>"
+    url: "<https?>://<[^/]+>/admin/v1/<.*>"
     methods:
       - OPTIONS
   authenticators:
