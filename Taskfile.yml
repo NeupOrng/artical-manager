@@ -23,8 +23,11 @@ dotenv: ['infrastructure/env/.env']
 
 # Derived from the env file above — never hardcode credentials here, or the
 # host-side tooling silently drifts from what the containers actually use.
+# Unset DB_* -> the local container. Set -> Neon, via the DIRECT host: this URL
+# runs migrations and seeds, which need a session the pooler cannot give.
 env:
-  DATABASE_URL: postgres://{{.POSTGRES_USER}}:{{.POSTGRES_PASSWORD}}@localhost:{{.POSTGRES_PORT}}/{{.POSTGRES_DB}}
+  DATABASE_URL: >-
+    postgres://{{.DB_USER | default .POSTGRES_USER}}:{{.DB_PASSWORD | default .POSTGRES_PASSWORD}}@{{.DB_HOST | default "localhost"}}:{{if .DB_HOST}}5432{{else}}{{.POSTGRES_PORT}}{{end}}/{{.DB_NAME | default .POSTGRES_DB}}?sslmode={{.DB_SSLMODE | default "disable"}}
 
 tasks:
   default:
@@ -85,9 +88,10 @@ tasks:
       - '{{.COMPOSE_DEV}} up -d --build'
       - task: wait
       - task: db:migrate
-      - task: db:seed
+      # Bootstrap only — the two tenant rows and the platform admin. No demo
+      # content (decided 2026-12-15); `task db:seed:demo` adds it by hand.
+      - task: db:seed:tenants
       - task: db:seed:admin
-      - task: db:seed:authors
       # Idempotent: connects each site to readership analytics (Umami).
       - task: analytics:provision
       - echo ""
@@ -113,7 +117,7 @@ tasks:
       - '{{.COMPOSE}} up -d --build'
       - task: wait
       - task: db:migrate
-      - task: db:seed
+      - task: db:seed:tenants
       - echo ""
       - echo "  Gateway  http://localhost:${KONG_PROXY_PORT:-8000}"
       - echo "  API      http://localhost:${API_PORT:-3000}"
@@ -176,11 +180,17 @@ tasks:
     cmds:
       - pnpm run db:migrate
 
-  db:seed:
-    desc: Seed development tenants, categories and articles
+  db:seed:tenants:
+    desc: Create the two site tenants (ids match Kong's consumers). Idempotent, no content
     dir: '{{.CORE}}'
     cmds:
-      - pnpm run db:seed
+      - pnpm run db:seed:tenants
+
+  db:seed:demo:
+    desc: 'Dev only: demo categories, authors and articles (covers need MinIO seed images)'
+    dir: '{{.CORE}}'
+    cmds:
+      - pnpm run db:seed:demo
 
   db:seed:admin:
     desc: Create or repair the platform super admin (Kratos identity + DB row)
@@ -204,9 +214,9 @@ tasks:
       - pnpm run test:integration
 
   db:seed:authors:
-    desc: Give the seeded authors Kratos identities so they can log in (dev only)
+    desc: Give the demo authors Kratos identities so they can log in (dev only, after db:seed:demo)
     dir: '{{.CORE}}'
-    # Separate from `db:seed` on purpose: that one is pure Postgres and works
+    # Separate from `db:seed:demo` on purpose: that one is pure Postgres and works
     # against `task up:infra` (datastores only). This needs Kratos, so folding
     # them together would break the datastores-only workflow.
     env:
@@ -246,7 +256,8 @@ tasks:
   db:psql:
     desc: Open a psql shell against the running Postgres
     cmds:
-      - '{{.COMPOSE}} exec postgres psql -U ${POSTGRES_USER} -d ${POSTGRES_DB}'
+      # Local: psql inside the container (no host install needed). Neon: host psql.
+      - '{{if .DB_HOST}}psql "$DATABASE_URL"{{else}}{{.COMPOSE}} exec postgres psql -U ${POSTGRES_USER} -d ${POSTGRES_DB}{{end}}'
 
   # --- development ------------------------------------------------------------
 

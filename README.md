@@ -80,7 +80,12 @@ task db:seed:views
 
 ### Default logins — local dev only
 
-Sign in at http://localhost:3001/auth/login. `task dev` seeds all five accounts:
+Sign in at http://localhost:3001/auth/login. `task dev` creates **only the
+platform admin** and the two (empty) sites. From there, onboard each site's
+first admin from the platform screen — it gives you a one-time sign-up link.
+
+The four author accounts below exist only after the optional demo seed
+(`task db:seed:demo && task db:seed:authors`), which the integration tests need:
 
 | Account | Username | Password | What you see |
 |---|---|---|---|
@@ -131,7 +136,8 @@ it adopts an existing identity and reactivates a disabled account.
 | `task reset` | Stop and **delete all data volumes** (prompts first) |
 | `task logs -- api` | Tail one service |
 | `task check` | Typecheck + lint + test |
-| `task db:migrate` / `task db:seed` | Migrations and dev data |
+| `task db:migrate` / `task db:seed:tenants` | Migrations; the two site tenants (run by `task dev`) |
+| `task db:seed:demo` + `task db:seed:authors` | Optional demo content — not run by `task dev`; integration tests need it |
 | `task db:studio` / `task db:psql` | Inspect the database |
 | `task health` | Hit the API health endpoints |
 

@@ -9,7 +9,7 @@ import { DrizzleAuthorRepository } from './drizzle-author.repository';
  * Tenant isolation test. Required for every repository method — this is the one
  * place where missing coverage is a defect rather than a judgment call.
  *
- * Runs against the seeded local database. Run `task db:seed` first.
+ * Runs against the seeded local database. Run `task db:seed:demo` first.
  */
 const TECH = asTenantId('0198f000-0000-7000-8000-000000000001');
 const GAMING = asTenantId('0198f000-0000-7000-8000-000000000002');

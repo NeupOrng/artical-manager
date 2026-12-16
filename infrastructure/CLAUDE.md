@@ -68,8 +68,10 @@ accidental exposure.
 **Umami (readership analytics) is internal-only and has no Kong route.** The API
 forwards views to it on the Docker network and reads reports back; no browser or
 site talks to it. It lives in its own `umami` database on the same Postgres,
-created by the one-shot `umami-db` service (idempotent, unlike init scripts,
-which only run on an empty volume). The image is **pinned — `3.3.1`, no `v`** —
+created by the one-shot `db-init` service (idempotent, unlike init scripts,
+which only run on an empty volume). `db-init` creates every database the stack
+needs, on the container or a managed Postgres — see
+`../core-engine/docs/database-and-migrations.md`. The image is **pinned — `3.3.1`, no `v`** —
 because the API adapter is written against that version. Dev publishes its UI on
 `127.0.0.1:${UMAMI_PORT}` for inspecting data; production publishes nothing.
 Provision with `task analytics:provision`. Rules and verified API facts:
@@ -85,7 +87,7 @@ ory/
   keto/        (empty — deferred, see root CLAUDE.md §5)
   hydra/       (empty — deferred)
 postgres/      Init scripts, tuning
-minio/         Bucket + public-read policy bootstrap
+minio/         Bucket + public-read policy bootstrap (local dev; production media is on Cloudflare R2)
 monitoring/
   grafana/     Dashboards, datasources
   prometheus/  Scrape config
@@ -173,9 +175,8 @@ different provider, not another volume on the same machine:
 
 | What | How | Why |
 |---|---|---|
-| Postgres | WAL-G or `pg_dump` on a schedule | All content. Irreplaceable. |
-| Postgres `umami` database | same schedule — dump **every** database, not only `artical` | Readership history (sources, devices) that `article_views` does not carry. |
-| MinIO | mirror to external object storage | Images. `og:image` breaks without them. |
+| Postgres | Nightly `pg_dump` of **every** database (artical, kratos, hydra, keto, umami) to R2 — off the VPS. **Not built yet.** | All content, identities and readership history. Irreplaceable. |
+| Media (R2 in production) | R2 lives off the VPS, so losing the VPS doesn't touch it. It is not versioned, so a periodic copy to another provider still guards against deletion. MinIO holds dev data only. | Images. `og:image` breaks without them. |
 | Redis | volume snapshot + AOF | Kong's ACME certificates. No application data. |
 | Config | git | Whole gateway/identity layer rebuilds from the repo. |
 
@@ -216,4 +217,4 @@ Alerts that must page a human:
 
 - `../core-engine/docs/auth-request-flow.md` — what Kong and Oathkeeper must do
 - `../core-engine/docs/background-work.md` — the polled sweep
-- `../core-engine/docs/media-and-uploads.md` — MinIO public-read requirements
+- `../core-engine/docs/media-and-uploads.md` — public-read requirements, MinIO (dev) vs R2 (production) config, R2 bucket setup

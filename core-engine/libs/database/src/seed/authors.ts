@@ -135,7 +135,7 @@ async function main(): Promise<void> {
         .limit(1);
 
       if (!row) {
-        console.log(`skipping ${username} — no seeded author row (run task db:seed first)`);
+        console.log(`skipping ${username} — no seeded author row (run task db:seed:demo first)`);
         continue;
       }
 

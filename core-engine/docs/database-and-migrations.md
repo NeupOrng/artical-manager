@@ -81,9 +81,14 @@ store it in plaintext "for now".
 
 ## Seeding
 
-`libs/database/src/seed/` creates the two launch tenants and their categories for
-local development. Seeds are for development only and must never run against
-production. They are not a migration and must be independently runnable.
+`libs/database/src/seed/` holds two kinds of script (decided 2026-12-15):
+
+- **Bootstrap** — `db:seed:tenants` (the two tenant rows, ids matching Kong's
+  consumers) and `db:seed:admin`. Idempotent, run by `task dev` / `task up`,
+  and safe against production.
+- **Demo content** — `db:seed:demo` and `db:seed:authors`. Dev only, never
+  production, run by hand; the integration tests need them. Not a migration and
+  must stay independently runnable.
 
 ## Connections
 
@@ -91,8 +96,42 @@ One pooled connection from `apps/api`, one from `apps/worker`. The worker holds
 long-running transactions during publish — keep pool sizes separate so a stuck job
 can't starve the API.
 
-Nothing else connects to Postgres. Not the admin, not the websites, not a serverless
-function. The API is the only door.
+Nothing else of ours connects to Postgres. Not the admin, not the websites, not a
+serverless function. The API is the only door. (Kratos, Hydra, Keto and Umami each
+have their own database on the same server.)
+
+## Where Postgres runs
+
+Decided 2026-12-16: **in a container, on the VPS**, in production as in dev,
+with a nightly `pg_dump` of every database to R2 (**not built yet**). The `DB_*` vars in
+`infrastructure/env/.env` can point every connection at a managed Postgres
+instead (wired for Neon, never yet run against it); unset means the container.
+
+| Var | Meaning |
+|---|---|
+| `DB_HOST` | **Direct** host. Migrations, seeds, Kratos, Hydra, Keto, Umami. |
+| `DB_POOLER_HOST` | **Pooled** host (PgBouncer). The API and worker only. Defaults to `DB_HOST`. |
+| `DB_USER` / `DB_PASSWORD` | The role |
+| `DB_NAME` | The app database — `artical` |
+| `DB_SSLMODE` | `require` for a managed host; `disable` for the container |
+| `DB_ADMIN_DATABASE` | Any existing database `db-init` can connect to first |
+
+**Why two hosts, if you switch.** A managed pooler runs PgBouncer in
+*transaction* mode: nothing session-scoped survives (session `SET`s, advisory
+locks, `LISTEN`). The API and worker use none of that — the worker's
+`FOR UPDATE SKIP LOCKED` lives inside one transaction — and they open the most
+connections. Migrations and the Ory services need a real session, so they go
+direct.
+
+**All five databases live together** — `artical`, `kratos`, `hydra`, `keto`,
+`umami`. The one-shot `db-init` compose service creates any that are missing,
+against whichever server the vars name.
+
+**Why not managed today.** The worker sweeps every 15 s, so a scale-to-zero
+database never sleeps (Neon: ~182 CU-hours a month, past the free 100, about
+$20/mo on Launch). And the VPS is in the US: a database in another region
+costs ~200 ms per query, several per request. If you switch, put the database
+in the VPS's region, and make the worker wake on demand first.
 
 ## Related
 

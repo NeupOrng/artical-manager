@@ -15,7 +15,7 @@ import { DrizzleArticleViewRepository } from './drizzle-article-view.repository'
 /**
  * Tenant isolation test. Required for every repository method.
  *
- * Runs against the seeded local database. Run `task db:seed` first.
+ * Runs against the seeded local database. Run `task db:seed:demo` first.
  */
 const TECH = asTenantId('0198f000-0000-7000-8000-000000000001');
 const GAMING = asTenantId('0198f000-0000-7000-8000-000000000002');
