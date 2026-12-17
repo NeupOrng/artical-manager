@@ -25,4 +25,32 @@ export interface PlatformAdminRepository {
    * disabled account indistinguishable from a misconfigured edge.
    */
   findByKratosIdentityId(identityId: string): Promise<PlatformAdmin | null>;
+
+  /** Every operator, active or not, ordered by name. */
+  list(): Promise<PlatformAdmin[]>;
+
+  findById(id: string): Promise<PlatformAdmin | null>;
+
+  /** Inserts an ACTIVE operator. The tier is not stored here — it lives in Keto. */
+  create(admin: NewPlatformAdmin): Promise<void>;
+
+  /** Profile fields only; username and identity are never changed. */
+  update(id: string, changes: PlatformAdminChanges): Promise<void>;
+
+  setActive(id: string, active: boolean): Promise<void>;
+
+  existsWithUsername(username: string): Promise<boolean>;
+}
+
+export interface NewPlatformAdmin {
+  id: string;
+  kratosIdentityId: string;
+  username: string;
+  name: string;
+  email: string;
+}
+
+export interface PlatformAdminChanges {
+  name?: string;
+  email?: string;
 }

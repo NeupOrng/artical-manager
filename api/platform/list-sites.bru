@@ -2,6 +2,10 @@ meta { name: List sites, type: http, seq: 1 }
 get { url: {{adminBase}}/platform/tenants, body: none, auth: none }
 headers { Cookie: {{sessionCookie}} }
 docs {
+  Permission platform.operate (operator tier admin or super_admin).
+  Returns TenantAdminDto[]: id, name, domain, nicheLabel, hydraClientId, admin,
+  authorCount, publishedCount, draftCount.
+
   Platform admins only — a site admin gets 403.
 
   Deliberately unscoped: the caller has no tenant of their own and picking one

@@ -12,4 +12,6 @@ export interface Tenant {
   readonly nicheLabel: string;
   /** Umami website for readership analytics; null = not provisioned. */
   readonly umamiWebsiteId: string | null;
+  /** The site's Hydra OAuth2 client; null until one is created. */
+  readonly hydraClientId: string | null;
 }

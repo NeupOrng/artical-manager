@@ -85,8 +85,8 @@ compose/       docker-compose.yml + per-environment overrides
 kong/          Declarative kong.yml: routes, acme, rate limiting, header removal
 ory/
   kratos/      Identity schema, self-service flow config, courier
-  keto/        (empty — deferred, see root CLAUDE.md §5)
-  hydra/       (empty — deferred)
+  keto/        Permission model (namespaces.keto.ts) — the role authority
+  hydra/       OAuth2 server — issues site-to-API tokens
 postgres/      Init scripts, tuning
 minio/         Bucket + public-read policy bootstrap (local dev; production media is on Cloudflare R2)
 monitoring/
@@ -188,7 +188,7 @@ different provider, not another volume on the same machine:
 
 | What | How | Why |
 |---|---|---|
-| Postgres | Nightly `pg_dump` of `artical`, `kratos` and `umami` (Hydra and Keto do not run) to the private `artical-backups` R2 bucket — the `backup` service, `backup/backup.sh`. Running since 2026-12-16; **a restore from it has not yet been tested in production.** | All content, identities and readership history. Irreplaceable. |
+| Postgres | Nightly `pg_dump` of `artical`, `kratos`, `umami`, `keto` (roles) and `hydra` (site clients) to the private `artical-backups` R2 bucket — the `backup` service, `backup/backup.sh`. Running since 2026-12-16; **a restore from it has not yet been tested in production.** | All content, identities and readership history. Irreplaceable. |
 | Media (R2 in production) | R2 lives off the VPS, so losing the VPS doesn't touch it. It is not versioned, so a periodic copy to another provider still guards against deletion. MinIO holds dev data only. | Images. `og:image` breaks without them. |
 | Redis | volume snapshot + AOF | Kong's ACME certificates. No application data. |
 | Config | git | Whole gateway/identity layer rebuilds from the repo. |

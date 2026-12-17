@@ -92,9 +92,17 @@ store it in plaintext "for now".
 
 ## Connections
 
-One pooled connection from `apps/api`, one from `apps/worker`. The worker holds
-long-running transactions during publish — keep pool sizes separate so a stuck job
-can't starve the API.
+Each app opens **two** pools: `APP_DATABASE_URL` as `app_tenant` (subject to
+Row-Level Security) and a small `SYSTEM_DATABASE_URL` pool as `app_system`
+(BYPASSRLS, allow-listed callers only). `DATABASE_URL` is the migration user. It
+is used by migrate, seeds and test fixtures, **never by the running apps**. See
+`tenant-isolation.md` § Row-Level Security. The worker holds long-running
+transactions during publish, so pool sizes stay separate and a stuck job can't
+starve the API.
+
+On a managed Postgres, the migration user needs `CREATEROLE`, and permission to
+grant `BYPASSRLS`, to create the runtime roles. Check this before switching
+`DB_*`.
 
 Nothing else of ours connects to Postgres. Not the admin, not the websites, not a
 serverless function. The API is the only door. (Kratos, Hydra, Keto and Umami each

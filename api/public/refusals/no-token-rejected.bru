@@ -1,0 +1,16 @@
+meta { name: Refusal — no token must 401, type: http, seq: 1 }
+
+get { url: {{publicBase}}/articles, body: none, auth: none }
+
+docs {
+  No Authorization header at all. Oathkeeper must reject this before it
+  reaches NestJS. The old static X-Tenant-Key is gone and is refused too.
+
+  Expect 401. A 200 means /public/v1 is not behind the token authenticator.
+}
+
+tests {
+  test("returns 401", function () {
+    expect(res.status).to.equal(401);
+  });
+}

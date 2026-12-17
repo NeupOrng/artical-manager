@@ -1,18 +1,14 @@
-import type { AuthorRole } from './author';
-
 /**
- * What a tenant author may do, named by the action rather than by the role.
+ * The vocabulary of "what may be done", named by the action rather than the role.
  *
- * ONE place decides authorization. Endpoints annotate a permission; this table
- * says which roles hold it. The day permissions become relational and move to
- * Keto (infrastructure/ory/keto/README.md), this file is what the Keto model
- * replaces — endpoints, guards and UI stay as they are.
- *
- * Derived 1:1 from the `@Roles(...)` annotations that were on the endpoints
- * before this existed (2026-09-28). Behaviour did not change in that step, and
- * the pre-existing role integration tests are what proves it.
+ * Keto is the authority for WHO holds each of these (decided 2026-12-17,
+ * docs/proposals/multi-tenant-onboarding.md §4). The role ladder lives in the
+ * Ory Permission Language file `infrastructure/ory/keto/namespaces.keto.ts`, not
+ * here. This file only names the permissions and maps each to its Keto permit;
+ * a test reads the OPL file so the two cannot drift.
  */
 
+/** Permissions a tenant's own people hold, checked on `Tenant:<id>`. */
 export const PERMISSIONS = [
   'dashboard.read',
   'articles.read',
@@ -28,62 +24,40 @@ export const PERMISSIONS = [
   'authors.invite',
   'authors.update',
   'authors.deactivate',
+  'settings.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 
-/**
- * Contributors: write their own work and use the library.
- *
- * `media.*` sits here — including `media.delete` — because the media endpoints
- * carried NO role check at all before permissions existed, and this table had to
- * reproduce that exactly rather than quietly tighten it. Whether a contributor
- * should be able to delete from the shared library is a real question; changing
- * it is a decision, and it belongs in this table when it is made.
- */
-const CONTRIBUTOR: readonly Permission[] = [
-  'dashboard.read',
-  'articles.read',
-  'articles.write',
-  'categories.read',
-  'media.read',
-  'media.upload',
-  'media.delete',
-];
+/** Operator actions on one site, checked on `Tenant:<id>`. */
+export const SITE_OPERATOR_PERMISSIONS = [
+  'site.edit_domain',
+  'site.appoint_admin',
+  'site.manage_credentials',
+  'site.oversee',
+  'site.moderate',
+] as const;
 
-/** Editors decide what readers see, and own the taxonomy. */
-const EDITOR: readonly Permission[] = [
-  ...CONTRIBUTOR,
-  'articles.publish',
-  'articles.delete',
-  'categories.manage',
-];
+export type SiteOperatorPermission = (typeof SITE_OPERATOR_PERMISSIONS)[number];
 
-/** Admins additionally manage who has access to the site. */
-const ADMIN: readonly Permission[] = [
-  ...EDITOR,
-  'authors.read',
-  'authors.invite',
-  'authors.update',
-  'authors.deactivate',
-];
+/** Platform-wide actions, checked on `Platform:main`. */
+export const PLATFORM_PERMISSIONS = [
+  'platform.operate',
+  'platform.manage_platform_admins',
+  'platform.oversee_content',
+] as const;
+
+export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
+
+export type AnyPermission = Permission | SiteOperatorPermission | PlatformPermission;
 
 /**
- * Nested by construction — each role spreads the one below it. That is the
- * ranked ladder the old `RANK` comparison expressed, kept as data so a role
- * cannot accidentally gain a permission the role above it lacks.
+ * Which Keto namespace a permission is asked of, and the permit's name there.
+ * `platform.x` → Platform#x; `site.x` → Tenant#x; everything else is a tenant
+ * permission with '.' → '_' (`articles.publish` → `articles_publish`).
  */
-export const ROLE_PERMISSIONS: Record<AuthorRole, readonly Permission[]> = {
-  contributor: CONTRIBUTOR,
-  editor: EDITOR,
-  admin: ADMIN,
-};
-
-export function roleHasPermission(role: AuthorRole, permission: Permission): boolean {
-  return ROLE_PERMISSIONS[role].includes(permission);
-}
-
-/** What the backoffice is told, so its UI hides controls by permission, never by role. */
-export function permissionsFor(role: AuthorRole): Permission[] {
-  return [...ROLE_PERMISSIONS[role]];
+export function ketoPermit(p: AnyPermission): { namespace: 'Tenant' | 'Platform'; permit: string } {
+  if (p.startsWith('platform.')) return { namespace: 'Platform', permit: p.slice('platform.'.length) };
+  if (p.startsWith('site.')) return { namespace: 'Tenant', permit: p.slice('site.'.length) };
+  return { namespace: 'Tenant', permit: p.replace('.', '_') };
 }

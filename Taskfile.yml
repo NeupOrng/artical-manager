@@ -92,6 +92,8 @@ tasks:
       # content (decided 2026-12-15); `task db:seed:demo` adds it by hand.
       - task: db:seed:tenants
       - task: db:seed:admin
+      # Idempotent: roles that predate Keto (see keto:backfill).
+      - task: keto:backfill
       # Idempotent: connects each site to readership analytics (Umami).
       - task: analytics:provision
       - echo ""
@@ -118,6 +120,7 @@ tasks:
       - task: wait
       - task: db:migrate
       - task: db:seed:tenants
+      - task: keto:backfill
       - echo ""
       - echo "  Gateway  http://localhost:${KONG_PROXY_PORT:-8000}"
       - echo "  API      http://localhost:${API_PORT:-3000}"
@@ -181,7 +184,7 @@ tasks:
       - pnpm run db:migrate
 
   db:seed:tenants:
-    desc: Create the two site tenants (ids match Kong's consumers). Idempotent, no content
+    desc: Create the two site tenants and their Hydra API clients. Idempotent, no content
     dir: '{{.CORE}}'
     cmds:
       - pnpm run db:seed:tenants
@@ -202,6 +205,18 @@ tasks:
       KRATOS_ADMIN_URL: http://localhost:{{.KRATOS_ADMIN_PORT | default "4434"}}
     cmds:
       - pnpm run db:seed:admin
+
+  keto:backfill:
+    desc: Copy pre-Keto roles (authors.role) and operators into Keto. Idempotent
+    dir: '{{.CORE}}'
+    # Keto is the role authority since 2026-12-17. Safe to re-run: authors who
+    # already hold a role in Keto are skipped. Must run in every environment
+    # before the release that drops authors.role.
+    env:
+      KETO_READ_URL: http://localhost:{{.KETO_READ_PORT | default "4466"}}
+      KETO_WRITE_URL: http://localhost:{{.KETO_WRITE_PORT | default "4467"}}
+    cmds:
+      - pnpm run keto:backfill
 
   test:integration:
     desc: Integration tests against the RUNNING stack, through the gateway

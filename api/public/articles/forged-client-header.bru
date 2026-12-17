@@ -1,0 +1,44 @@
+meta { name: Refusal — forged client id header, type: http, seq: 6 }
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: {{gatewayUrl}}/oauth2/token
+  refresh_token_url:
+  client_id: {{gamingClientId}}
+  client_secret: {{gamingClientSecret}}
+  scope: public.read public.views
+  credentials_placement: basic_auth_header
+  credentials_id: gaming-site
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+get { url: {{publicBase}}/articles/{{sharedSlug}}, body: none, auth: oauth2 }
+
+headers {
+  X-OAuth-Client-Id: site-technology
+}
+
+docs {
+  A valid GAMING token plus a forged X-OAuth-Client-Id naming the technology
+  site. Kong strips any client-sent X-OAuth-Client-Id and Oathkeeper sets it
+  from the introspected token, so this must return the GAMING article. If it
+  returns the technology one, the gateway is trusting a client-supplied header
+  and any site can read any other.
+
+  Compare the body's id with 'Isolation — same slug, other tenant' (also GAMING);
+  they must match.
+
+  Covered in code by test/integration/public-api-auth.int.spec.ts.
+}
+
+tests {
+  test("returns 200", function () {
+    expect(res.status).to.equal(200);
+  });
+  test("serves the shared slug", function () {
+    expect(res.body.slug).to.equal(bru.getEnvVar("sharedSlug"));
+  });
+}

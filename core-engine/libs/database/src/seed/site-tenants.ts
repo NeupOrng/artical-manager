@@ -2,15 +2,16 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import { tenants } from '../schema';
+import { attachTenant } from './keto';
+import { upsertSiteClient } from './hydra';
 
 /**
  * The tenant rows the platform cannot run without, and nothing else.
  *
- * Each id MUST equal the Kong consumer `custom_id` in
- * infrastructure/kong/kong.template.yml — that is how a site's API key resolves
- * to its tenant. There is no endpoint that creates a tenant, so without these
- * rows neither site can read anything and a platform admin has no site to
- * onboard an author into.
+ * Each site also gets its Hydra OAuth2 client (`clientId` below, secret from
+ * `secretEnv`) — that is how a site's server authenticates to /public/v1 and
+ * resolves to its tenant (tenants.hydra_client_id, decided 2026-12-17). New
+ * sites get theirs from the platform UI; these two are the bootstrap.
  *
  * A bootstrap step, like db:seed:admin — not demo content. It inserts no
  * categories, authors or articles; site admins create those in the backoffice.
@@ -31,6 +32,8 @@ export const SITE_TENANTS = {
     domain: process.env.TECH_SITE_DOMAIN || 'technology-site.localhost',
     domainEnv: 'TECH_SITE_DOMAIN',
     nicheLabel: 'technology',
+    clientId: 'site-technology',
+    secretEnv: 'TECH_SITE_CLIENT_SECRET',
   },
   gaming: {
     id: '0198f000-0000-7000-8000-000000000002',
@@ -38,6 +41,8 @@ export const SITE_TENANTS = {
     domain: process.env.GAMING_SITE_DOMAIN || 'gaming-site.localhost',
     domainEnv: 'GAMING_SITE_DOMAIN',
     nicheLabel: 'gaming',
+    clientId: 'site-gaming',
+    secretEnv: 'GAMING_SITE_CLIENT_SECRET',
   },
 } as const;
 
@@ -59,6 +64,21 @@ async function main(): Promise<void> {
         .returning({ id: tenants.id });
       if (inserted.length === 0 && process.env[t.domainEnv]) {
         await db.update(tenants).set({ domain: t.domain }).where(eq(tenants.id, t.id));
+      }
+      // Keto: every site hangs off Platform:main, which is how operator
+      // permissions reach it (namespaces.keto.ts). Idempotent.
+      await attachTenant(t.id);
+      // Hydra: the site's client. Skipped (with a warning) when the secret is
+      // unset, so a dev without site secrets can still seed; the site then
+      // simply cannot read until it is set and this re-runs.
+      const secret = process.env[t.secretEnv];
+      if (secret) {
+        const outcome = await upsertSiteClient(t.clientId, secret, t.name);
+        await db.update(tenants).set({ hydraClientId: t.clientId }).where(eq(tenants.id, t.id));
+        console.log(`hydra    ${t.clientId} ${outcome}`);
+      }
+      else {
+        console.warn(`WARNING: ${t.secretEnv} is not set — ${t.name} gets no API client.`);
       }
       const verb = inserted.length ? 'created' : 'kept   ';
       console.log(`${verb}  ${t.name.padEnd(16)} ${t.id}  ${t.domain}`);

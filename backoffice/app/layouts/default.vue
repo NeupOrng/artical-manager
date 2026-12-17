@@ -1,52 +1,14 @@
 <script setup lang="ts">
-import type { IconName } from '~/components/AppIcon.vue'
-import type { AuthorRole } from '~/types/api'
-
 const { data: me } = await useMe()
 
 /**
- * Navigation is filtered by role. COSMETIC ONLY — the API enforces every one of
- * these and a hidden link is not a permission check. Repeated here because this
- * file is exactly where someone would be tempted to believe otherwise.
- *
- * A platform admin has no tenant, so none of these apply to them at all: the
- * API would 403 every one. They get PLATFORM_NAV instead — tabs that work for
- * a principal with no site, rather than tenant tabs that would fail.
+ * Navigation comes from the permissions `/me` reports (see utils/nav.ts), for
+ * both kinds of principal. COSMETIC ONLY — the API enforces every one of these
+ * and a hidden link is not a permission check.
  */
-const TENANT_NAV: {
-  to: string
-  label: string
-  icon: IconName
-  minimum: AuthorRole
-  /** Active only on this exact path — see the tab markup below. */
-  exact?: boolean
-}[] = [
-  { to: '/', label: 'Dashboard', icon: 'dashboard', minimum: 'contributor', exact: true },
-  { to: '/articles', label: 'Articles', icon: 'article', minimum: 'contributor' },
-  { to: '/categories', label: 'Categories', icon: 'category', minimum: 'editor' },
-  { to: '/authors', label: 'Authors', icon: 'author', minimum: 'admin' },
-]
-
-/**
- * The operator's tabs. Only Authors today: onboarding into any site is the one
- * cross-tenant action they have (root CLAUDE.md §5, revised 2026-11-10). They
- * still see no tenant content — the page lists people, never articles.
- */
-const PLATFORM_NAV: { to: string, label: string, icon: IconName, exact?: boolean }[] = [
-  { to: '/', label: 'Sites', icon: 'dashboard', exact: true },
-  { to: '/authors', label: 'Authors', icon: 'author' },
-]
-
 const ACTIVE_TAB = '!border-accent !text-fg font-medium'
 
-const RANK: Record<AuthorRole, number> = { contributor: 1, editor: 2, admin: 3 }
-
-const nav = computed(() => {
-  if (me.value?.kind === 'platform-admin') return PLATFORM_NAV
-  if (me.value?.kind !== 'author' || !me.value.role) return []
-  const role = me.value.role
-  return TENANT_NAV.filter(item => RANK[role] >= RANK[item.minimum])
-})
+const nav = computed(() => buildNav(me.value))
 
 /**
  * Kratos' browser logout is two steps and skipping the first does not work:
@@ -120,7 +82,10 @@ onMounted(() => {
         <template v-if="me?.kind === 'author' && me.tenantName">
           <span class="select-none text-border-strong" aria-hidden="true">/</span>
           <span class="truncate text-[0.8125rem] font-medium">{{ me.tenantName }}</span>
-          <span class="hidden rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted sm:inline">
+          <span
+            v-if="me.role"
+            class="hidden rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted sm:inline"
+          >
             {{ me.role }}
           </span>
         </template>
@@ -130,7 +95,7 @@ onMounted(() => {
             v-if="me?.kind === 'platform-admin'"
             class="rounded-full border border-border px-2 py-0.5 text-xs font-medium text-fg-muted"
           >
-            Platform
+            {{ me.tier === 'super_admin' ? 'Super admin' : 'Platform' }}
           </span>
 
           <div class="relative">

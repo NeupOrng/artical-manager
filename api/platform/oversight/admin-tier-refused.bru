@@ -1,0 +1,12 @@
+meta { name: Refusal - admin-tier operator reading articles, type: http, seq: 6 }
+get { url: {{adminBase}}/platform/tenants/{{tenantId}}/articles, body: none, auth: none }
+headers { Cookie: {{adminTierSessionCookie}} }
+docs {
+  Expect 403. Tier admin lacks site.oversee (super_admin only). Set
+  adminTierSessionCookie to a session of an operator whose tier is admin.
+}
+tests {
+  test("admin-tier operator cannot oversee content", function () {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

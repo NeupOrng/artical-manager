@@ -1,0 +1,10 @@
+meta { name: Edit site settings, type: http, seq: 2 }
+patch { url: {{adminBase}}/site/settings, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "name": "Technology Site", "nicheLabel": "Technology" }
+}
+docs {
+  Permission settings.manage: the site admin of their own site. Run with a site
+  admin session. Name 1-120, nicheLabel 1-60. Returns SiteSettings.
+}

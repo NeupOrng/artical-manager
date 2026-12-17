@@ -1,0 +1,7 @@
+meta { name: List platform admins, type: http, seq: 1 }
+get { url: {{adminBase}}/platform/admins, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission platform.manage_platform_admins: tier super_admin only.
+  sessionCookie must belong to a super_admin. { data: [ PlatformAdmin ] }, active or not.
+}

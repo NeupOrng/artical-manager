@@ -1,5 +1,5 @@
 import type { TenantId } from '@core/shared';
-import type { Author, AuthorRole } from '../domain/author';
+import type { Author } from '../domain/author';
 import type { AuthorStatus } from '../domain/access';
 
 export const AUTHOR_REPOSITORY = Symbol('AUTHOR_REPOSITORY');
@@ -24,7 +24,6 @@ export interface NewAuthor {
   username: string;
   name: string;
   email: string;
-  role: AuthorRole;
 }
 
 /**
@@ -34,7 +33,6 @@ export interface NewAuthor {
 export interface AuthorChanges {
   name?: string;
   email?: string;
-  role?: AuthorRole;
 }
 
 export interface AuthorRepository {
@@ -85,12 +83,6 @@ export interface AuthorRepository {
 
   /** `at` withdraws access; null restores it. Never deletes — articles reference the row. */
   setDeactivated(tenantId: TenantId, authorId: string, at: Date | null): Promise<void>;
-
-  /**
-   * Active admins of this site. Read immediately before a role change or a
-   * deactivation, because "is there another admin" is only true at an instant.
-   */
-  countActiveAdmins(tenantId: TenantId): Promise<number>;
 
   /** Whether this site already has that username. Kratos enforces the global rule. */
   existsWithUsername(tenantId: TenantId, username: string): Promise<boolean>;

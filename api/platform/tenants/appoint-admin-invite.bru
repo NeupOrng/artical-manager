@@ -1,0 +1,12 @@
+meta { name: Appoint a site admin (invite a new person), type: http, seq: 5 }
+post { url: {{adminBase}}/platform/tenants/{{tenantId}}/admin, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "invite": { "username": "new-site-admin", "name": "New Site Admin", "email": "new-admin@example.com" } }
+}
+docs {
+  Permission site.appoint_admin on :tenantId (operator tier admin or super_admin).
+  201 { admin, previousAdminId, invite: { link, expiresAt } }. invite.link is a
+  ONE-TIME single-use sign-up link, shown once and not stored.
+  409 AUTHOR_USERNAME_TAKEN / AUTHOR_EMAIL_IN_USE (installation-wide).
+}

@@ -23,6 +23,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  ACCESS_DIRECTORY,
   AUTHOR_REPOSITORY,
   AuthorNotFoundError,
   IDENTITY_PROVIDER,
@@ -31,7 +32,9 @@ import {
   reactivateAuthor,
   reissueInvite,
   updateAuthor,
+  type AccessDirectory,
   type AuthorRepository,
+  type AuthorRole,
   type AuthorWithUsage,
   type IdentityProvider,
   type IssuedRecoveryLink,
@@ -71,10 +74,11 @@ export class AuthorsController {
   constructor(
     @Inject(AUTHOR_REPOSITORY) private readonly authors: AuthorRepository,
     @Inject(IDENTITY_PROVIDER) private readonly identities: IdentityProvider,
+    @Inject(ACCESS_DIRECTORY) private readonly access: AccessDirectory,
   ) {}
 
   private get deps() {
-    return { authors: this.authors, identities: this.identities };
+    return { authors: this.authors, identities: this.identities, access: this.access };
   }
 
   @Get()
@@ -85,7 +89,11 @@ export class AuthorsController {
     @CurrentAuthor() actor: AuthorPrincipal,
     @Query() query: ListAuthorsQuery,
   ): Promise<AuthorListDto> {
-    const rows = await this.authors.listForAdmin(actor.tenantId);
+    // Roles live in Keto, membership in Postgres: one read of each, merged.
+    const [rows, roles] = await Promise.all([
+      this.authors.listForAdmin(actor.tenantId),
+      this.access.rolesFor(actor.tenantId),
+    ]);
     const term = query.search?.trim().toLowerCase();
 
     // Filtered here rather than in SQL on purpose: a site has a handful of
@@ -93,12 +101,12 @@ export class AuthorsController {
     // derivation as a SQL predicate would be a second definition of it.
     const matches = rows.filter(a =>
       (!query.status || a.status === query.status)
-      && (!query.role || a.role === query.role)
+      && (!query.role || roles.get(a.id) === query.role)
       && (!term
         || a.name.toLowerCase().includes(term)
         || (a.username ?? '').toLowerCase().includes(term)));
 
-    return { data: matches.map(toDto) };
+    return { data: matches.map(a => toDto(a, roles.get(a.id) ?? null)) };
   }
 
   @Get(':authorId')
@@ -137,6 +145,9 @@ export class AuthorsController {
       name: dto.name,
       email: dto.email,
       role: dto.role,
+      // A site admin cannot grant `admin`: the site's one admin is appointed by
+      // a platform operator. The use case refuses it (ADMIN_ROLE_NOT_ASSIGNABLE).
+      grantedBy: 'site',
     });
 
     return { author: await this.detail(actor, authorId), invite: toInviteDto(invite) };
@@ -233,21 +244,26 @@ export class AuthorsController {
    * and there is one mapping rather than two.
    */
   private async detail(actor: AuthorPrincipal, authorId: string): Promise<AuthorDto> {
-    const rows = await this.authors.listForAdmin(actor.tenantId);
+    const [rows, role] = await Promise.all([
+      this.authors.listForAdmin(actor.tenantId),
+      this.access.roleOf(actor.tenantId, authorId),
+    ]);
     const row = rows.find(a => a.id === authorId);
     if (!row) throw new AuthorNotFoundError(authorId);
-    return toDto(row);
+    return toDto(row, role);
   }
 }
 
 /** Never exposes `kratosIdentityId`: it identifies the account to the identity service. */
-function toDto(author: AuthorWithUsage): AuthorDto {
+function toDto(author: AuthorWithUsage, role: AuthorRole | null): AuthorDto {
   return {
     id: author.id,
     username: author.username,
     name: author.name,
     email: author.email,
-    role: author.role,
+    // From Keto. Null = no role yet (an invite whose role write failed): the
+    // admin sets one with PATCH, and until then the person can do nothing.
+    role,
     status: author.status,
     lastSeenAt: author.lastSeenAt?.toISOString() ?? null,
     deactivatedAt: author.deactivatedAt?.toISOString() ?? null,

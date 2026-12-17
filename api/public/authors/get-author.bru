@@ -1,6 +1,21 @@
 meta { name: Get author profile by username, type: http, seq: 1 }
-get { url: {{publicBase}}/authors/{{techAuthor}}, body: none, auth: none }
-headers { X-Tenant-Key: {{techTenantKey}} }
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: {{gatewayUrl}}/oauth2/token
+  refresh_token_url:
+  client_id: {{techClientId}}
+  client_secret: {{techClientSecret}}
+  scope: public.read public.views
+  credentials_placement: basic_auth_header
+  credentials_id: tech-site
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+get { url: {{publicBase}}/authors/{{techAuthor}}, body: none, auth: oauth2 }
 docs {
   Returns the author's public profile plus their published articles.
 

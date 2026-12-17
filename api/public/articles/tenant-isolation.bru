@@ -1,8 +1,23 @@
 meta { name: Isolation — same slug, other tenant, type: http, seq: 3 }
-get { url: {{publicBase}}/articles/{{sharedSlug}}, body: none, auth: none }
-headers { X-Tenant-Key: {{gamingTenantKey}} }
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: {{gatewayUrl}}/oauth2/token
+  refresh_token_url:
+  client_id: {{gamingClientId}}
+  client_secret: {{gamingClientSecret}}
+  scope: public.read public.views
+  credentials_placement: basic_auth_header
+  credentials_id: gaming-site
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+get { url: {{publicBase}}/articles/{{sharedSlug}}, body: none, auth: oauth2 }
 docs {
   Both tenants have an article at this slug. Slugs collide across tenants BY
   DESIGN. This must return the GAMING article, never the technology one.
-  If both keys return the same body, tenant scoping is broken.
+  If both tokens return the same body, tenant scoping is broken.
 }

@@ -1,6 +1,11 @@
 import { Controller, Get, Inject, UseGuards } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse, ApiForbiddenResponse } from '@nestjs/swagger';
-import { permissionsFor } from '@core/author';
+import {
+  PERMISSION_CHECKER,
+  PERMISSIONS,
+  PLATFORM_PERMISSIONS,
+  type PermissionChecker,
+} from '@core/author';
 import { TENANT_REPOSITORY, type TenantRepository } from '@core/tenant';
 import { PrincipalGuard } from '../../common/guards/principal.guard';
 import { CurrentPrincipal } from '../../common/decorators/current-principal.decorator';
@@ -27,6 +32,7 @@ import { MeDto } from './dto/me.dto';
 export class AuthController {
   constructor(
     @Inject(TENANT_REPOSITORY) private readonly tenants: TenantRepository,
+    @Inject(PERMISSION_CHECKER) private readonly permissions: PermissionChecker,
   ) {}
 
   @Get('me')
@@ -60,8 +66,16 @@ export class AuthController {
         tenantName: null,
         role: null,
         // A platform admin holds no TENANT permissions — they have no tenant.
-        // Their own surface is guarded by @PlatformAdminOnly().
         permissions: [],
+        tier: principal.tier,
+        // Asked of Keto, one check each, in parallel — the same answers the
+        // guards will give, so the UI can never offer what the API refuses.
+        platformPermissions: await this.granted(PLATFORM_PERMISSIONS, p =>
+          this.permissions.can(
+            { kind: 'platform-admin', platformAdminId: principal.platformAdminId },
+            p,
+            { kind: 'platform' },
+          )),
       };
     }
 
@@ -78,10 +92,24 @@ export class AuthController {
       // name instead of 500ing on every page.
       tenantName: tenant?.name ?? null,
       role: principal.role,
-      // What this author may do. The backoffice hides controls by permission
-      // rather than by comparing role names, so moving authorization to Keto
-      // later does not touch the UI.
-      permissions: permissionsFor(principal.role),
+      // What this author may do, asked of Keto. The backoffice hides controls
+      // by permission rather than by comparing role names.
+      permissions: await this.granted(PERMISSIONS, p =>
+        this.permissions.can(
+          { kind: 'author', authorId: principal.authorId, tenantId: principal.tenantId },
+          p,
+          { kind: 'tenant', tenantId: principal.tenantId },
+        )),
+      tier: null,
+      platformPermissions: [],
     };
+  }
+
+  private async granted<P extends string>(
+    all: readonly P[],
+    can: (p: P) => Promise<boolean>,
+  ): Promise<P[]> {
+    const answers = await Promise.all(all.map(can));
+    return all.filter((_, i) => answers[i]);
   }
 }

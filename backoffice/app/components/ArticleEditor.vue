@@ -29,7 +29,12 @@ import { Placeholder } from '@tiptap/extensions'
  */
 const model = defineModel<unknown>({ required: true })
 
-const props = defineProps<{ disabled?: boolean }>()
+/**
+ * `readonly` is for viewing someone else's article (the operator's oversight
+ * view): no toolbar and not editable. `disabled` is the temporary lock — the
+ * toolbar stays, greyed by the editor being non-editable.
+ */
+const props = defineProps<{ disabled?: boolean, readonly?: boolean }>()
 
 const editor = shallowRef<Editor>()
 const linkDialogOpen = ref(false)
@@ -41,7 +46,7 @@ const bodyImageInput = ref<HTMLInputElement | null>(null)
 
 onMounted(() => {
   editor.value = new Editor({
-    editable: !props.disabled,
+    editable: !props.disabled && !props.readonly,
     extensions: [
       StarterKit.configure({
         // The article title is the page's h1, so a heading inside the body can
@@ -188,7 +193,7 @@ const groups = computed<Tool[][]>(() => {
          scrolling away at the top of the document. `--header-h` is published by
          the layout; a hardcoded offset drifts the moment the header changes. -->
     <div
-      v-if="editor"
+      v-if="editor && !readonly"
       class="sticky top-[var(--header-h,0px)] z-10 flex flex-wrap items-center gap-0.5 rounded-t-md border-b border-border bg-panel/95 px-2 py-1.5 backdrop-blur-sm"
     >
       <template v-for="(group, gi) in groups" :key="gi">

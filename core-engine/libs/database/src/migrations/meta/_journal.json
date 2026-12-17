@@ -99,6 +99,41 @@
       "when": 1790578309384,
       "tag": "0013_bitter_prima",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797482157584,
+      "tag": "0014_row_level_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797482747863,
+      "tag": "0015_authors_role_to_keto",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797483334828,
+      "tag": "0016_tenant_hydra_client",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797483785108,
+      "tag": "0017_article_soft_delete",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797483899990,
+      "tag": "0018_platform_admin_writes",
+      "breakpoints": true
     }
   ]
 }

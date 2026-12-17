@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { api, signIn, SEED } from './helpers/session';
+import { api, signIn, siteToken, SEED } from './helpers/session';
 
 /**
  * The admin surface, through the real gateway.
@@ -41,11 +41,10 @@ describe('the gateway rejects what it should', () => {
     expect(res.status).toBe(401);
   });
 
-  it('401s an admin route with only a tenant API key', async () => {
-    // The interim auth that used to guard /admin/v1. A site's public read key
-    // must never also be an admin credential.
+  it('401s an admin route with only a site API token', async () => {
+    // A site's public-API token must never also be an admin credential.
     const res = await api('/admin/v1/media', {
-      headers: { 'X-Tenant-Key': process.env.TECH_TENANT_KEY ?? 'whatever' },
+      headers: { Authorization: `Bearer ${await siteToken('technology')}` },
     });
     expect(res.status).toBe(401);
   });

@@ -94,6 +94,9 @@ services:
     build:
       context: ../../core-engine
       dockerfile: Dockerfile
+      # The Dockerfile's LAST stage is `ops` (migrations); without a target a
+      # local build runs the migration job instead of the app.
+      target: runtime
       args:
         APP: api
     restart: unless-stopped
@@ -107,7 +110,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
+      # RLS-bound runtime roles (migration 0014), NOT the migration user — that
+      # one owns the tables and bypasses Row-Level Security. The app refuses to
+      # boot if APP_DATABASE_URL could bypass RLS. Passwords are set on the roles
+      # by `task db:migrate`. See core-engine/docs/tenant-isolation.md.
+      APP_DATABASE_URL: postgres://app_tenant:${DB_APP_PASSWORD:?set DB_APP_PASSWORD}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
+      SYSTEM_DATABASE_URL: postgres://app_system:${DB_SYSTEM_PASSWORD:?set DB_SYSTEM_PASSWORD}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
@@ -123,6 +131,13 @@ services:
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:9000/media}
       # Kratos ADMIN api — inviting and deactivating authors. Internal only.
       KRATOS_ADMIN_URL: http://kratos:4434
+      # Keto — the permission authority (namespaces.keto.ts). Read for checks,
+      # write for role changes. Internal only. Not a depends_on, like Umami: the
+      # API boots without it, and every protected request then answers 503
+      # (fail closed) rather than guessing.
+      KETO_READ_URL: http://keto:4466
+      KETO_WRITE_URL: http://keto:4467
+      HYDRA_ADMIN_URL: http://hydra:4445
       # Readership analytics. Deliberately NOT a depends_on: the API must start
       # and serve with Umami down — analytics then reports "unavailable".
       UMAMI_URL: http://umami:3000
@@ -145,6 +160,9 @@ services:
     build:
       context: ../../core-engine
       dockerfile: Dockerfile
+      # The Dockerfile's LAST stage is `ops` (migrations); without a target a
+      # local build runs the migration job instead of the app.
+      target: runtime
       args:
         APP: worker
     restart: unless-stopped
@@ -155,7 +173,12 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
+      # RLS-bound runtime roles (migration 0014), NOT the migration user — that
+      # one owns the tables and bypasses Row-Level Security. The app refuses to
+      # boot if APP_DATABASE_URL could bypass RLS. Passwords are set on the roles
+      # by `task db:migrate`. See core-engine/docs/tenant-isolation.md.
+      APP_DATABASE_URL: postgres://app_tenant:${DB_APP_PASSWORD:?set DB_APP_PASSWORD}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
+      SYSTEM_DATABASE_URL: postgres://app_system:${DB_SYSTEM_PASSWORD:?set DB_SYSTEM_PASSWORD}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
       DATABASE_POOL_MAX: 5
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -246,10 +269,6 @@ services:
       start_period: 15s
 
   hydra-migrate:
-    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
-    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
-    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
-    profiles: ['ory-extra']
     image: oryd/hydra:v2.2.0
     depends_on:
       db-init:
@@ -259,15 +278,10 @@ services:
     command: migrate sql -e --yes
     restart: 'no'
 
-  # Running and migrated, but NOT in the login path — the backoffice logs in with
-  # a first-party Kratos session. This exists so that adding a non-browser API
-  # client later is an Oathkeeper authenticator swap rather than a new service.
-  # See ory/hydra/README.md.
+  # Issues site-to-API tokens (OAuth2 client credentials, one client per site;
+  # decided 2026-12-17). NOT in the backoffice login path — that stays a Kratos
+  # session. See ory/hydra/README.md.
   hydra:
-    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
-    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
-    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
-    profiles: ['ory-extra']
     image: oryd/hydra:v2.2.0
     restart: unless-stopped
     depends_on:
@@ -284,10 +298,6 @@ services:
       - '127.0.0.1:${HYDRA_ADMIN_PORT:-4445}:4445'
 
   keto-migrate:
-    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
-    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
-    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
-    profiles: ['ory-extra']
     image: oryd/keto:v0.12.0
     depends_on:
       db-init:
@@ -299,13 +309,11 @@ services:
       - ../ory/keto:/etc/config/keto:ro
     restart: 'no'
 
-  # Running and migrated, but NOT the permission authority — RoleGuard in NestJS
-  # reads authors.role. See ory/keto/README.md for the switch criteria.
+  # The permission authority (decided 2026-12-17): the API's
+  # KetoPermissionChecker asks it for every protected action. Read port for
+  # checks, write port for tuple changes — both internal-only in production.
+  # See ory/keto/README.md.
   keto:
-    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
-    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
-    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
-    profiles: ['ory-extra']
     image: oryd/keto:v0.12.0
     restart: unless-stopped
     depends_on:
@@ -329,16 +337,13 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    environment:
-      TECH_TENANT_KEY: ${TECH_TENANT_KEY}
-      GAMING_TENANT_KEY: ${GAMING_TENANT_KEY}
     volumes:
       - ../kong/kong.template.yml:/template/kong.template.yml:ro
       - kong-config:/out
     command: >
       sh -c "
       apk add --no-cache gettext >/dev/null &&
-      envsubst '$$TECH_TENANT_KEY $$GAMING_TENANT_KEY' < /template/kong.template.yml > /out/kong.yml &&
+      envsubst '$$KONG_TEMPLATE_NO_VARS' < /template/kong.template.yml > /out/kong.yml &&
       echo 'kong config rendered'
       "
     restart: 'no'

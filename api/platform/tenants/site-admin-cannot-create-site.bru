@@ -1,0 +1,15 @@
+meta { name: Refusal - a site admin creating a site, type: http, seq: 7 }
+post { url: {{adminBase}}/platform/tenants, body: json, auth: none }
+headers { Cookie: {{siteAdminSessionCookie}} }
+body:json {
+  { "name": "Rogue", "domain": "rogue.test", "nicheLabel": "Rogue" }
+}
+docs {
+  Expect 403. A site admin is an author principal; platform.operate is refused
+  before any handler runs. Set siteAdminSessionCookie to a site admin's session.
+}
+tests {
+  test("site admin cannot create a site", function () {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

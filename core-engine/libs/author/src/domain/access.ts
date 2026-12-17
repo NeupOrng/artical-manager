@@ -1,18 +1,12 @@
-import { isValidUsername, normaliseUsername, type Author, type AuthorRole } from './author';
-import {
-  InvalidAuthorUsernameError,
-  LastAdminError,
-  SelfDeactivationError,
-} from './errors';
+import { isValidUsername, normaliseUsername, type Author } from './author';
+import { InvalidAuthorUsernameError, SelfDeactivationError } from './errors';
 
 /**
- * The rules about ACCESS to a site: who may lose it, who may change roles, and
- * what an author's status is. Pure — no clock, no I/O; counts and `now` are
- * passed in.
+ * The rules about ACCESS to a site: who may lose it and what an author's status
+ * is. Pure — no clock, no I/O.
  *
- * These are business rules, NOT permissions. "Is this person an admin" is a
- * permission (domain/permissions.ts). "May the last admin be demoted" is this
- * file, and the answer is no regardless of who is asking.
+ * These are business rules, NOT permissions. Permissions are Keto's
+ * (domain/permissions.ts names them).
  */
 
 export type AuthorStatus = 'active' | 'invited' | 'deactivated';
@@ -41,32 +35,14 @@ export function normaliseAndValidateUsername(value: string): string {
   return username;
 }
 
-interface AdminGuardInput {
-  /** The author being changed. */
-  target: Pick<Author, 'id' | 'role' | 'deactivatedAt'>;
-  /** Active admins of this site right now, INCLUDING the target if they are one. */
-  activeAdmins: number;
-}
-
 /**
- * Refuses a change that would leave the site with no active admin.
- *
- * Counted rather than reasoned about: "is there another admin" is a question
- * only the database can answer, and it is answered immediately before the write.
+ * Deactivation is refused for yourself only. There is no last-admin rule: the
+ * site admin cannot be demoted at site level, and a platform operator appoints
+ * a replacement.
  */
-function assertNotLastAdmin({ target, activeAdmins }: AdminGuardInput): void {
-  const targetIsActiveAdmin = target.role === 'admin' && target.deactivatedAt === null;
-  if (targetIsActiveAdmin && activeAdmins <= 1) throw new LastAdminError();
-}
-
-export function assertCanChangeRole(input: AdminGuardInput & { newRole: AuthorRole }): void {
-  if (input.newRole === input.target.role) return;
-  if (input.newRole !== 'admin') assertNotLastAdmin(input);
-}
-
-export function assertCanDeactivate(input: AdminGuardInput & { actorId: string }): void {
-  // Checked before the last-admin rule: telling a sole admin "you are the last
-  // admin" when the real answer is "not yourself, ever" is a confusing message.
+export function assertCanDeactivate(input: {
+  target: Pick<Author, 'id'>;
+  actorId: string;
+}): void {
   if (input.actorId === input.target.id) throw new SelfDeactivationError();
-  assertNotLastAdmin(input);
 }

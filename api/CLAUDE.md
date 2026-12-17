@@ -24,9 +24,12 @@ admin/               /admin/v1/* — session-authenticated
   media/             presign + confirm
   authors/
   tenants/
-public/              /public/v1/* — unauthenticated, tenant API key
+public/              /public/v1/* — site access token (Hydra client-credentials)
   articles/
+  authors/
   categories/
+  views/
+  refusals/          no token → 401, read-only token POSTing a view → 403
 ```
 
 Folder structure mirrors the API's two surfaces deliberately. Anything under
@@ -46,8 +49,15 @@ and site teams read this before they read the controller.
   flow from the collection itself. Do **not** add a header that fakes
   `X-Kratos-Identity-Id` — that header is stripped at the edge, so a request that
   works only because you set it is testing nothing real.
-- **Public requests** carry the tenant API key. Two keys, one per tenant — exercising
-  both is how you actually test tenant isolation from outside.
+- **Public requests** carry a site access token: each request uses Bruno's native
+  `auth:oauth2` (client-credentials) against `{{gatewayUrl}}/oauth2/token`, with
+  scope `public.read public.views`. Two clients, `site-technology` and
+  `site-gaming`, one per tenant — exercising both is how you actually test tenant
+  isolation from outside. Never add an `X-OAuth-Client-Id` header expecting it to
+  work: Kong strips it, and only the forged-header request sends it, on purpose.
+  Set `techClientSecret` / `gamingClientSecret` (secret vars) from
+  `TECH_SITE_CLIENT_SECRET` / `GAMING_SITE_CLIENT_SECRET` in
+  `infrastructure/env/.env`; never commit the values.
 
 ## Environments and secrets
 
@@ -60,12 +70,25 @@ and site teams read this before they read the controller.
 
 Beyond happy paths, keep requests that assert the rules the platform depends on:
 
-- fetching tenant A's article slug with tenant B's key → 404, not 403 and not the
+- fetching tenant A's article slug with tenant B's token → 404, not 403 and not the
   article
 - a public endpoint asked for a draft or scheduled article → 404
 - publishing an article with no cover image → 422
 - confirming a media upload that was never PUT → 409
+- a public request with no token → 401; a read-only token recording a view → 403
 - an admin request with no session → 401 before it reaches the API
 
 These are the invariants that are cheap to break and expensive to notice. Having them
 one click away makes them easy to re-check after any auth or query change.
+
+## Operator and site-settings requests
+
+- `platform/` — operator requests; `sessionCookie` should be a **super_admin**'s
+  session so the oversight and platform-admin requests run. Subfolders:
+  `tenants/`, `admins/`, `oversight/`.
+- `admin/site/` — site settings; run with a **site admin** session.
+- Refusal requests use `siteAdminSessionCookie` (a site admin) and
+  `adminTierSessionCookie` (an operator of tier `admin`, not `super_admin`).
+  Both are empty secret vars in `local.bru`; set them locally, never commit values.
+- One-time secrets (`credentials.clientSecret`, invite `link`) appear in
+  responses only once; do not copy them into committed files.

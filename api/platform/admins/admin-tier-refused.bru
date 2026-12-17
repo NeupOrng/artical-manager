@@ -1,0 +1,13 @@
+meta { name: Refusal - admin-tier operator listing platform admins, type: http, seq: 7 }
+get { url: {{adminBase}}/platform/admins, body: none, auth: none }
+headers { Cookie: {{adminTierSessionCookie}} }
+docs {
+  Expect 403. Tier admin holds platform.operate but not
+  platform.manage_platform_admins. Set adminTierSessionCookie to a session of an
+  operator whose tier is admin (not super_admin).
+}
+tests {
+  test("admin-tier operator cannot manage operators", function () {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

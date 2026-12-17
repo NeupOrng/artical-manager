@@ -1,0 +1,8 @@
+meta { name: Oversight - list a site's articles, type: http, seq: 1 }
+get { url: {{adminBase}}/platform/tenants/{{tenantId}}/articles?status=&search=&limit=25&offset=0, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission site.oversee on :tenantId: tier super_admin only.
+  Read-only. Omit status for every article including soft-deleted; status=deleted
+  for soft-deleted only. { data: [...], total }. Set oversightArticleId from here.
+}

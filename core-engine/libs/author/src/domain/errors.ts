@@ -50,19 +50,14 @@ export class AuthorEmailInUseError extends DomainError {
 }
 
 /**
- * The last admin of a site may not be demoted or deactivated.
- *
- * Without this a site can lock itself out: nobody left who can invite anyone,
- * and recovery becomes a CLI task on the server.
+ * The site admin is appointed, and replaced, only by a platform operator. A site
+ * admin cannot invite another admin or demote themselves.
  */
-export class LastAdminError extends DomainError {
-  readonly code = 'AUTHOR_LAST_ADMIN';
-  readonly kind = 'conflict' as const;
+export class AdminRoleNotAssignableError extends DomainError {
+  readonly code = 'ADMIN_ROLE_NOT_ASSIGNABLE';
+  readonly kind = 'forbidden' as const;
   constructor() {
-    super(
-      'This is the last admin of this site. Make someone else an admin first, '
-      + 'otherwise nobody could manage authors.',
-    );
+    super('The site admin is appointed by a platform operator.');
   }
 }
 

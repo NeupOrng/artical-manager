@@ -1,0 +1,17 @@
+meta { name: Create a site, type: http, seq: 1 }
+post { url: {{adminBase}}/platform/tenants, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "name": "Example Site", "domain": "example-site.test", "nicheLabel": "Example" }
+}
+docs {
+  Permission platform.operate (operator tier admin or super_admin).
+  Run as an operator: sessionCookie.
+
+  201 { tenant: TenantAdminDto, credentials: { clientId, clientSecret } }.
+  credentials.clientSecret is a ONE-TIME SECRET: never stored, cannot be read back,
+  only regenerated. Do not paste it anywhere committed.
+
+  409 TENANT_DOMAIN_TAKEN, 422 TENANT_DOMAIN_INVALID, 503 CREDENTIALS_UNAVAILABLE.
+  Creates a real site and Hydra client; domain must be unique, so change it to rerun.
+}

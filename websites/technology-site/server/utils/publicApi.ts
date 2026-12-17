@@ -1,6 +1,6 @@
 /**
- * The ONLY place the tenant key is used. It lives in server-only runtime
- * config and never crosses into client code.
+ * The ONLY place the public API is called. Authenticated with this site's
+ * Hydra access token (./apiToken.ts), which never crosses into client code.
  *
  * Pages must not call the API directly: a page-level useFetch runs in the
  * browser on client-side navigation, which would ship the key to every reader.
@@ -18,17 +18,17 @@ export async function publicApi<T>(
   // unrelated to T and will not narrow. The generic here is the real contract —
   // callers pass the DTO from types/api.ts — so the assertion is asserting what
   // the caller already declared, not papering over an unknown.
-  return await $fetch<T>(path, {
+  return await withToken(token => $fetch<T>(path, {
     baseURL: `${config.apiBaseUrl}/public/v1`,
-    headers: { 'X-Tenant-Key': config.tenantKey },
+    headers: { Authorization: `Bearer ${token}` },
     query,
-  }) as T
+  })) as T
 }
 
 /**
  * POST variant, for the one public write the sites make: recording a view.
  *
- * Same rule as above — the tenant key never leaves the server, so the browser
+ * Same rule as above — the token never leaves the server, so the browser
  * posts to this site's own /api/* route and this forwards it.
  */
 export async function publicApiPost<T>(
@@ -38,11 +38,27 @@ export async function publicApiPost<T>(
 ): Promise<T> {
   const config = useRuntimeConfig()
 
-  return await $fetch<T>(path, {
+  return await withToken(token => $fetch<T>(path, {
     method: 'POST',
     baseURL: `${config.apiBaseUrl}/public/v1`,
-    // The tenant key last, so no caller-supplied header can replace it.
-    headers: { ...headers, 'X-Tenant-Key': config.tenantKey },
+    // The token last, so no caller-supplied header can replace it.
+    headers: { ...headers, Authorization: `Bearer ${token}` },
     body,
-  }) as T
+  })) as T
+}
+
+/**
+ * Run a call with the cached token; on 401, fetch a fresh token and retry
+ * ONCE. A 401 here means the cached token was revoked — the site's secret was
+ * regenerated — and a new token either works or fails for real.
+ */
+async function withToken<R>(call: (token: string) => Promise<R>): Promise<R> {
+  try {
+    return await call(await apiToken())
+  }
+  catch (error) {
+    if ((error as { statusCode?: number }).statusCode !== 401) throw error
+    forgetApiToken()
+    return await call(await apiToken())
+  }
 }

@@ -29,6 +29,19 @@ export const tenants = pgTable(
      */
     umamiWebsiteId: uuid('umami_website_id'),
 
+    /**
+     * The site's OAuth2 client in Hydra (client-credentials grant), decided
+     * 2026-12-17. The site's server exchanges id + secret for a token; Kong →
+     * Oathkeeper introspects it against Hydra and passes the client id on as
+     * `X-OAuth-Client-Id`; TenantContextGuard resolves the tenant from THIS
+     * column through `resolve_tenant_by_client()`. The tenant id is never put in
+     * the token (root CLAUDE.md §5).
+     *
+     * Nullable only for the moment between inserting the row and creating the
+     * client. The secret is never stored here — Hydra holds its hash.
+     */
+    hydraClientId: varchar('hydra_client_id', { length: 128 }).unique(),
+
     // --- Reserved for Phase 2 (Facebook automation). Unused. Do not remove. ---
     // See root CLAUDE.md §2 — these exist so enabling automation later is
     // additive rather than a migration against live data.

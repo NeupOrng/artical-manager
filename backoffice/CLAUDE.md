@@ -98,6 +98,9 @@ at the root — Nitro is not part of `srcDir`.
 ```
 app/
   pages/
+    sites/        operator: site list, site detail (tabs), read-only articles
+    platform/     admins: platform admin management (super admin)
+    site/         settings: a site admin's own name / niche label
     index.vue     dashboard: readership + editorial analytics (see below)
     auth/         Kratos flows: login, recovery, verification, settings
     articles/     list + editor, publish/unpublish, delete
@@ -180,6 +183,34 @@ Things worth keeping:
 - Error codes land on the field they are about (`USERNAME_TAKEN` → the username
   field). Map codes, never parse messages.
 
+## Sites, platform admins and permission-driven nav
+
+Decided 2026-12-17, `docs/proposals/multi-tenant-onboarding.md` §8. Navigation
+is built by `app/utils/nav.ts` (`buildNav`) from what `/me` reports —
+`permissions` for site authors, `platformPermissions` for operators — never from
+a role or tier rank. An author with no role has no permissions and no tabs.
+Still cosmetic: every page handles a 403 (`LoadFailure`) and a 503 itself.
+Operators landing on `/` are redirected to `/sites`.
+
+| Route | For | Notes |
+|---|---|---|
+| `/sites` | `platform.operate` | list + New site; credentials in a one-time panel |
+| `/sites/[id]` | `platform.operate` | tabs: Settings, Credentials, Site admin, People, and Content (`platform.oversee_content` only) |
+| `/sites/[id]/articles/[articleId]` | `platform.oversee_content` | read-only (`ArticleEditor readonly`); Force to draft and Delete only |
+| `/platform/admins` | `platform.manage_platform_admins` | invite, change tier, deactivate; own row is locked |
+| `/site/settings` | `settings.manage` | site admin edits name and niche label; the domain is read-only |
+
+- **One-time secrets live in component state only** (`OneTimeSecretPanel`,
+  `InviteLinkPanel`): no localStorage, no persisted store. The secret panel is
+  dismissed only by "I've stored it".
+- **An operator never edits tenant content.** The Content tab is read-only plus
+  the two moderation actions, each behind a `ConfirmDialog` that says who sees
+  the effect.
+- **The site admin is appointed by an operator**, so `/authors` offers no
+  `admin` role and shows the admin's role as fixed.
+- Unit test for the nav builder: `node --test tests/nav.test.ts` (there is no
+  Vue test runner in this project).
+
 ## Dashboard
 
 `/` answers, top to bottom: how is it reading (figures + daily chart), what is
@@ -244,10 +275,10 @@ assume a tenant:
 
 - **author** — has `tenantId` and `role`. Sees their site's article counts, their
   own counts, media count, and recently edited articles.
-- **platform-admin** — has neither, by design. Sees the list of sites with
-  **aggregate counts only**, never article titles, and can onboard an author
-  into any site from `/authors`. They manage sites and people; they have no
-  access to any tenant's content. See
+- **platform-admin** — has neither, by design. Manages sites (`/sites`) and
+  people; a `super_admin` tier may also read any site's content read-only
+  (`platform.oversee_content`). An operator-tier admin sees counts only, never
+  article titles. See
   `../core-engine/libs/database/src/schema/platform-admins.ts`.
 
 Do not "fix" the platform view by adding titles to it. That is root `CLAUDE.md`

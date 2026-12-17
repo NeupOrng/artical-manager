@@ -205,6 +205,16 @@ export class Article {
   }
 
   /**
+   * Moderation: a platform admin pulls a published article back to draft. The
+   * same transition as unpublish() — one rule, two callers — so `publishedAt`
+   * is kept and a draft is left untouched (idempotent). The site can republish
+   * it as normal.
+   */
+  forceDraft(): void {
+    this.unpublish();
+  }
+
+  /**
    * excerpt and coverImage feed og:description and og:image. An article without
    * them cannot be shared correctly, which is the product's whole promise — so
    * they gate publishing.

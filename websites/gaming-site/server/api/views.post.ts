@@ -3,7 +3,7 @@
  *
  * Ported from technology-site: every site records views the same way (decision
  * D4 in docs/proposals/dashboard-analytics-umami.md). A Nitro route rather than
- * the browser calling the gateway, because the tenant key must never reach
+ * the browser calling the gateway, because the API client secret must never reach
  * client code — see server/utils/publicApi.ts.
  *
  * It also passes the reader's IP and user agent to the API as X-Reader-*

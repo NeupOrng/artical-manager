@@ -11,6 +11,7 @@ import {
   type Database,
 } from '@core/database';
 import { DrizzleArticleViewRepository } from '@core/article/infrastructure/drizzle-article-view.repository';
+import { appUrl } from './helpers/db';
 
 /**
  * Tenant isolation test. Required for every repository method.
@@ -27,6 +28,9 @@ const url =
   'postgres://artical:change-me-locally@localhost:5432/artical';
 
 let client: postgres.Sql;
+// The repository runs as app_tenant — the API's role — so these tests exercise
+// Row-Level Security. `client` (the owner) is for fixtures and ground truth.
+let appClient: postgres.Sql;
 let db: Database;
 let repo: DrizzleArticleViewRepository;
 
@@ -55,7 +59,8 @@ async function reset(articleId: string): Promise<void> {
 beforeAll(async () => {
   client = postgres(url, { max: 2, onnotice: () => {} });
   db = drizzle(client, { schema });
-  repo = new DrizzleArticleViewRepository(db);
+  appClient = postgres(appUrl(), { max: 2, onnotice: () => {} });
+  repo = new DrizzleArticleViewRepository(drizzle(appClient, { schema }));
 
   techArticleId = await idFor(TECH, SHARED_SLUG);
   gamingArticleId = await idFor(GAMING, SHARED_SLUG);
@@ -70,7 +75,7 @@ afterAll(async () => {
   await reset(techArticleId);
   await reset(gamingArticleId);
   await reset(techDraftId);
-  await client.end();
+  await Promise.all([client.end(), appClient.end()]);
 });
 
 describe('DrizzleArticleViewRepository — tenant isolation', () => {

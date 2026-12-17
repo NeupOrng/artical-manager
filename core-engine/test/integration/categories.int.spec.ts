@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import postgres from 'postgres';
-import { api, signIn, SEED } from './helpers/session';
+import { api, publicApi, signIn, SEED } from './helpers/session';
 
 /**
  * Categories through the real gateway: the admin surface, the public
@@ -16,7 +16,6 @@ import { api, signIn, SEED } from './helpers/session';
  */
 
 const RUN = Date.now().toString(36);
-const TECH_KEY = process.env.TECH_TENANT_KEY;
 
 let editor: string;
 let gaming: string;
@@ -97,8 +96,7 @@ async function publishedArticle(title: string, categoryId: string): Promise<stri
   return id;
 }
 
-const publicGet = (path: string) =>
-  api(`/public/v1${path}`, { headers: { 'X-Tenant-Key': TECH_KEY ?? '' } });
+const publicGet = (path: string) => publicApi('technology', path);
 
 beforeAll(async () => {
   [editor, gaming, contributor] = await Promise.all([
@@ -290,7 +288,7 @@ describe('reorder', () => {
 });
 
 describe('slug changes leave a redirect', () => {
-  it.skipIf(!TECH_KEY)('resolves old slugs to the CURRENT one, with no chains', async () => {
+  it('resolves old slugs to the CURRENT one, with no chains', async () => {
     const first = `int-move-a-${RUN}`;
     const c = await createCategory({ name: `Int Move ${RUN}`, slug: first });
 
@@ -307,7 +305,7 @@ describe('slug changes leave a redirect', () => {
     expect(await json<Resolution>(live)).toMatchObject({ kind: 'category', name: `Int Move ${RUN}` });
   });
 
-  it.skipIf(!TECH_KEY)('stops redirecting once the category is retired', async () => {
+  it('stops redirecting once the category is retired', async () => {
     const old = `int-gone-a-${RUN}`;
     const c = await createCategory({ name: `Int Gone ${RUN}`, slug: old });
     await patchCategory(c.id, { slug: `int-gone-b-${RUN}` });
@@ -317,7 +315,7 @@ describe('slug changes leave a redirect', () => {
     expect((await publicGet(`/categories/int-gone-b-${RUN}`)).status).toBe(404);
   });
 
-  it.skipIf(!TECH_KEY)('lets a new live category reclaim a redirected slug', async () => {
+  it('lets a new live category reclaim a redirected slug', async () => {
     const old = `int-reclaim-${RUN}`;
     const moved = await createCategory({ name: `Int Reclaim Old ${RUN}`, slug: old });
     await patchCategory(moved.id, { slug: `int-reclaim-new-${RUN}` });
@@ -328,11 +326,11 @@ describe('slug changes leave a redirect', () => {
     expect(await json<Resolution>(res)).toMatchObject({ kind: 'category', name: `Int Reclaim New ${RUN}` });
   });
 
-  it.skipIf(!TECH_KEY)('404s a slug that never existed', async () => {
+  it('404s a slug that never existed', async () => {
     expect((await publicGet(`/categories/int-never-${RUN}`)).status).toBe(404);
   });
 
-  it.skipIf(!TECH_KEY)('does not resolve another tenant\'s section', async () => {
+  it('does not resolve another tenant\'s section', async () => {
     // Stays in categoryIds: afterAll's API retire 404s for it (tech session,
     // gaming row — isolation holding), and the SQL cleanup removes it anyway.
     const c = await createCategory({ name: `Int Gaming Only ${RUN}` }, gaming);
@@ -346,7 +344,7 @@ describe('slug changes leave a redirect', () => {
 });
 
 describe('regressions', () => {
-  it.skipIf(!TECH_KEY)('a retired and a recreated category with one slug do NOT merge publicly', async () => {
+  it('a retired and a recreated category with one slug do NOT merge publicly', async () => {
     // Reproduced before the fix: /category/<slug> listed both sections' articles.
     const slug = `int-merge-${RUN}`;
     const old = await createCategory({ name: `Int Merge Old ${RUN}`, slug });

@@ -5,10 +5,19 @@ breach, not a bug. Read before writing any query.
 
 ## Where isolation is enforced
 
-**The data layer.** Not the UI, not the gateway, not a middleware that "usually"
-runs. Every repository method takes `tenant_id` and every query filters on it.
+**The data layer — twice.** Not the UI, not the gateway, not a middleware that
+"usually" runs.
 
-The UI and the gateway are conveniences. The database query is the control.
+1. **Postgres Row-Level Security** (since 2026-12-17, migration
+   `0014_row_level_security`). The API and worker connect as `app_tenant`, and
+   every tenant table refuses rows whose `tenant_id` is not the transaction's
+   `app.tenant_id`. A query that forgets its predicate returns **nothing**, not
+   another site's rows. See "Row-Level Security" below.
+2. **Every repository method takes `tenant_id` and every query filters on it.**
+   Still required: defence in depth, and it keeps the planner on the
+   tenant-leading indexes.
+
+The UI and the gateway are conveniences. The database is the control.
 
 ## Repository signature rule
 
@@ -83,10 +92,74 @@ INDEX  (tenant_id, status, published_at DESC)
 The unique constraint is a correctness guard as much as a performance one — a global
 unique on `slug` would let one tenant's publishing block another's.
 
-Row-level security is not currently used; the API connects as one role. If that
-changes, RLS becomes a genuine second layer rather than a substitute for these rules.
+## Row-Level Security
+
+Decided 2026-12-17 (`docs/proposals/multi-tenant-onboarding.md` §6a).
+
+**Roles.**
+
+| Role | Who | RLS |
+|---|---|---|
+| migration user (`DATABASE_URL`) | `db:migrate`, seeds, integration-test fixtures | owns the tables — **never used by the running apps** |
+| `app_tenant` (`APP_DATABASE_URL`) | every API request; every tenant-scoped worker write | enforced |
+| `app_system` (`SYSTEM_DATABASE_URL`) | the `SYSTEM_DATABASE` token only | `BYPASSRLS` |
+
+The roles are created by the migration, without a password. `migrate.ts` sets
+`LOGIN PASSWORD` from `DB_APP_PASSWORD` / `DB_SYSTEM_PASSWORD` on every run, so
+rotating a password means changing the env and re-running migrate.
+**The API refuses to boot** if `APP_DATABASE_URL` connects as a superuser, a
+`BYPASSRLS` role, or the table owner. Any of those makes every policy a silent
+no-op.
+
+**Policy.** On each of `authors`, `categories`, `category_slug_redirects`,
+`articles`, `media`, `article_views`, `article_view_counts`: `ENABLE` + `FORCE`,
+with `tenant_id = app_current_tenant_id()` for both `USING` and `WITH CHECK`.
+`tenants` lets a tenant see only its own row. `platform_admins` has no
+`tenant_id` and no RLS.
+
+**`withTenant(db, tenantId, tx => …)`** (`@core/database`) is the only way
+tenant-scoped code reaches the database. It runs the callback in a transaction
+after `set_config('app.tenant_id', …, true)`. Rules:
+
+- **Transaction-local, always.** A session-level `SET` would stay on the pooled
+  connection and serve the next request under this tenant. The pool-of-one test
+  in `row-level-security.int.spec.ts` guards this.
+- **Every query of a method goes inside ONE callback, on `tx`.** A query on
+  `this.db` outside it sees zero rows, silently. Don't call another repository
+  method from inside a callback: it opens a second transaction on a second
+  connection.
+- **Unset tenant = zero rows, not an error.** `app_current_tenant_id()` uses
+  `NULLIF(current_setting(...), '')`: once a custom setting has been used on a
+  connection, it reads back as `''`, not NULL.
+
+**Resolving who before which tenant.** `PrincipalGuard` has a Kratos identity,
+not a tenant. `resolve_author_by_identity(uuid)` is a `SECURITY DEFINER`
+function that returns only `(author_id, tenant_id)`. The repository then loads
+the row inside `withTenant`.
+
+**`SYSTEM_DATABASE` — the allow-list.** It bypasses RLS, so every use is a
+design decision:
+
+| Method | Why it is cross-tenant |
+|---|---|
+| `MediaRepository.claimPending`, `reclaimStuck` | the worker sweep has no tenant until it claims a row |
+| `TenantRepository.listAllWithStats` | platform aggregates; counts only, no content |
+
+`libs/database/src/system-database-usage.spec.ts` fails if `SYSTEM_DATABASE`
+appears anywhere else. To add a use, add it to that list **and** to this table,
+with the reason.
+
+**Adding a tenant table.** There are no default privileges, so a new table is
+unreachable by the apps until a migration grants it. That fails closed. In the
+same migration: `GRANT` to `app_tenant`, `ENABLE` + `FORCE` RLS, and the
+`tenant_isolation` policy. The schema-guard test fails until all three exist.
 
 ## Testing requirement
+
+**Repository integration tests connect as `app_tenant`** (`appUrl()` in
+`test/integration/helpers/db.ts`), never as the owner. The owner bypasses RLS
+and would prove nothing. Use the owner only for fixtures and ground-truth
+counts.
 
 **Every repository method gets a test that proves it filters by tenant.** The shape:
 

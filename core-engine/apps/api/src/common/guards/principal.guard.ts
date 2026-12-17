@@ -9,7 +9,12 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { asTenantId } from '@core/shared';
-import { AUTHOR_REPOSITORY, type AuthorRepository } from '@core/author';
+import {
+  ACCESS_DIRECTORY,
+  AUTHOR_REPOSITORY,
+  type AccessDirectory,
+  type AuthorRepository,
+} from '@core/author';
 import {
   PLATFORM_ADMIN_REPOSITORY,
   type PlatformAdminRepository,
@@ -39,6 +44,8 @@ export class PrincipalGuard implements CanActivate {
     private readonly authors: AuthorRepository,
     @Inject(PLATFORM_ADMIN_REPOSITORY)
     private readonly platformAdmins: PlatformAdminRepository,
+    @Inject(ACCESS_DIRECTORY)
+    private readonly access: AccessDirectory,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -84,12 +91,25 @@ export class PrincipalGuard implements CanActivate {
         });
       }
 
+      // The role lives in Keto (decided 2026-12-17). An author with no role —
+      // an invite whose role write failed — is refused rather than given a
+      // default: guessing a role is guessing a permission. A distinct code so
+      // the backoffice can say "ask your site admin", and their admin can fix it
+      // by setting a role on the Authors page.
+      const role = await this.access.roleOf(asTenantId(author.tenantId), author.id);
+      if (!role) {
+        throw new ForbiddenException({
+          code: 'NO_ROLE',
+          message: 'No role has been assigned to this account yet. Ask your site admin.',
+        });
+      }
+
       (req as AuthenticatedRequest).principal = {
         kind: 'author',
         authorId: author.id,
         // The ONLY legitimate source of tenant scope for this request.
         tenantId: asTenantId(author.tenantId),
-        role: author.role,
+        role,
         username: author.username,
         name: author.name,
       };
@@ -124,11 +144,22 @@ export class PrincipalGuard implements CanActivate {
         throw new ForbiddenException('This account has been deactivated.');
       }
 
+      // A row with no tier in Keto is not an operator yet. Refused, never
+      // defaulted — the same reasoning as an author with no role.
+      const tier = await this.access.platformTierOf(platformAdmin.id);
+      if (!tier) {
+        throw new ForbiddenException({
+          code: 'NO_PLATFORM_TIER',
+          message: 'This operator account has no platform access assigned.',
+        });
+      }
+
       (req as AuthenticatedRequest).principal = {
         kind: 'platform-admin',
         platformAdminId: platformAdmin.id,
         username: platformAdmin.username,
         name: platformAdmin.name,
+        tier,
       };
       return true;
     }

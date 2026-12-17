@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import {
   DATABASE,
   type Database,
+  withTenant,
   articles,
   authors,
   media,
@@ -10,7 +11,7 @@ import {
   type MediaVariant,
 } from '@core/database';
 import { asTenantId, type TenantId } from '@core/shared';
-import type { Author, AuthorRole } from '../domain/author';
+import type { Author } from '../domain/author';
 import { statusOf } from '../domain/access';
 import type {
   AuthorChanges,
@@ -54,7 +55,6 @@ function toDomain(
     quote: row.quote,
     telegram: row.telegram,
     contactPublic: row.contactPublic,
-    role: row.role as AuthorRole,
     deactivatedAt: row.deactivatedAt,
     lastSeenAt: row.lastSeenAt,
   };
@@ -71,100 +71,118 @@ export class DrizzleAuthorRepository implements AuthorRepository {
     // Username alone is NOT unique — the constraint is (tenant_id, username),
     // so two tenants may each have an `editor`. Querying by username alone
     // returns the wrong tenant's author and looks correct until it doesn't.
-    const [row] = await this.db
-      .select({ author: authors, avatarUrl: media.url, avatarVariants: media.variants })
-      .from(authors)
-      // Scoped on BOTH sides. A media row belongs to a tenant, and joining on
-      // id alone would let one tenant's avatar surface under another's author
-      // if an id ever leaked across. See docs/tenant-isolation.md.
-      .leftJoin(
-        media,
-        and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, tenantId)),
-      )
-      .where(and(eq(authors.tenantId, tenantId), eq(authors.username, username)))
-      .limit(1);
+    return withTenant(this.db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select({ author: authors, avatarUrl: media.url, avatarVariants: media.variants })
+        .from(authors)
+        // Scoped on BOTH sides. A media row belongs to a tenant, and joining on
+        // id alone would let one tenant's avatar surface under another's author
+        // if an id ever leaked across. See docs/tenant-isolation.md.
+        .leftJoin(
+          media,
+          and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, tenantId)),
+        )
+        .where(and(eq(authors.tenantId, tenantId), eq(authors.username, username)))
+        .limit(1);
 
-    if (!row) return null;
-    return toDomain(
-      row.author,
-      row.avatarUrl ? { url: row.avatarUrl, variants: row.avatarVariants ?? {} } : null,
-    );
-  }
-
-  /**
-   * Unscoped by necessity — see the port for why this is the single exception.
-   *
-   * The avatar join is NOT tenant-scoped here, unlike every other join in this
-   * file, because there is no tenant to scope it by yet. It is instead scoped to
-   * the author's OWN tenant, read off the row being joined: an avatar may only
-   * ever resolve within the tenant of the author it belongs to.
-   */
-  async findByKratosIdentityId(identityId: string): Promise<Author | null> {
-    const [row] = await this.db
-      .select({ author: authors, avatarUrl: media.url, avatarVariants: media.variants })
-      .from(authors)
-      .leftJoin(
-        media,
-        and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, authors.tenantId)),
-      )
-      .where(eq(authors.kratosIdentityId, identityId))
-      .limit(1);
-
-    if (!row) return null;
-    return toDomain(
-      row.author,
-      row.avatarUrl ? { url: row.avatarUrl, variants: row.avatarVariants ?? {} } : null,
-    );
-  }
-
-  async listForAdmin(tenantId: TenantId): Promise<AuthorWithUsage[]> {
-    const rows = await this.db
-      .select({
-        author: authors,
-        avatarUrl: media.url,
-        avatarVariants: media.variants,
-        // Counted across this tenant's articles only — the join carries the
-        // tenant predicate, so another site's output can never be attributed
-        // here even if an author id leaked.
-        publishedCount: sql<number>`count(*) filter (where ${articles.status} = 'published')::int`,
-        draftCount: sql<number>`count(*) filter (where ${articles.status} = 'draft')::int`,
-      })
-      .from(authors)
-      .leftJoin(
-        media,
-        and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, tenantId)),
-      )
-      .leftJoin(
-        articles,
-        and(eq(articles.authorId, authors.id), eq(articles.tenantId, tenantId)),
-      )
-      .where(eq(authors.tenantId, tenantId))
-      .groupBy(authors.id, media.url, media.variants)
-      .orderBy(authors.name);
-
-    return rows.map((row) => {
-      const author = toDomain(
+      if (!row) return null;
+      return toDomain(
         row.author,
         row.avatarUrl ? { url: row.avatarUrl, variants: row.avatarVariants ?? {} } : null,
       );
-      return {
-        ...author,
-        status: statusOf(author),
-        publishedCount: Number(row.publishedCount),
-        draftCount: Number(row.draftCount),
-      };
+    });
+  }
+
+  /**
+   * No tenant is known at the call — see the port for why this is the single
+   * exception — but it is no longer an unscoped query. It resolves the author id
+   * and tenant id through the SECURITY DEFINER function
+   * `resolve_author_by_identity`, then loads the row under Row-Level Security
+   * for that tenant. The avatar join is scoped to the author's OWN tenant: an
+   * avatar may only ever resolve within the tenant of the author it belongs to.
+   */
+  async findByKratosIdentityId(identityId: string): Promise<Author | null> {
+    const resolved = await this.db.execute<{ author_id: string; tenant_id: string }>(
+      sql`select author_id, tenant_id from resolve_author_by_identity(${identityId}::uuid)`,
+    );
+    const target = Array.from(resolved)[0];
+    if (!target) return null;
+
+    const tenantId = asTenantId(target.tenant_id);
+    return withTenant(this.db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select({ author: authors, avatarUrl: media.url, avatarVariants: media.variants })
+        .from(authors)
+        .leftJoin(
+          media,
+          and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, authors.tenantId)),
+        )
+        .where(and(eq(authors.id, target.author_id), eq(authors.tenantId, tenantId)))
+        .limit(1);
+
+      if (!row) return null;
+      return toDomain(
+        row.author,
+        row.avatarUrl ? { url: row.avatarUrl, variants: row.avatarVariants ?? {} } : null,
+      );
+    });
+  }
+
+  async listForAdmin(tenantId: TenantId): Promise<AuthorWithUsage[]> {
+    return withTenant(this.db, tenantId, async (tx) => {
+      const rows = await tx
+        .select({
+          author: authors,
+          avatarUrl: media.url,
+          avatarVariants: media.variants,
+          // Counted across this tenant's articles only — the join carries the
+          // tenant predicate, so another site's output can never be attributed
+          // here even if an author id leaked.
+          publishedCount: sql<number>`count(*) filter (where ${articles.status} = 'published')::int`,
+          draftCount: sql<number>`count(*) filter (where ${articles.status} = 'draft')::int`,
+        })
+        .from(authors)
+        .leftJoin(
+          media,
+          and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, tenantId)),
+        )
+        .leftJoin(
+          articles,
+          and(
+            eq(articles.authorId, authors.id),
+            eq(articles.tenantId, tenantId),
+            isNull(articles.deletedAt),
+          ),
+        )
+        .where(eq(authors.tenantId, tenantId))
+        .groupBy(authors.id, media.url, media.variants)
+        .orderBy(authors.name);
+
+      return rows.map((row) => {
+        const author = toDomain(
+          row.author,
+          row.avatarUrl ? { url: row.avatarUrl, variants: row.avatarVariants ?? {} } : null,
+        );
+        return {
+          ...author,
+          status: statusOf(author),
+          publishedCount: Number(row.publishedCount),
+          draftCount: Number(row.draftCount),
+        };
+      });
     });
   }
 
   async create(tenantId: TenantId, author: NewAuthor): Promise<void> {
-    await this.db.insert(authors).values({
-      id: author.id,
-      tenantId,
-      kratosIdentityId: author.kratosIdentityId,
-      username: author.username,
-      name: author.name,
-      email: author.email,
-      role: author.role,
+    return withTenant(this.db, tenantId, async (tx) => {
+      await tx.insert(authors).values({
+        id: author.id,
+        tenantId,
+        kratosIdentityId: author.kratosIdentityId,
+        username: author.username,
+        name: author.name,
+        email: author.email,
+      });
     });
   }
 
@@ -173,10 +191,12 @@ export class DrizzleAuthorRepository implements AuthorRepository {
     authorId: string,
     changes: AuthorChanges,
   ): Promise<void> {
-    await this.db
-      .update(authors)
-      .set({ ...changes, updatedAt: new Date() })
-      .where(and(eq(authors.tenantId, tenantId), eq(authors.id, authorId)));
+    return withTenant(this.db, tenantId, async (tx) => {
+      await tx
+        .update(authors)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(and(eq(authors.tenantId, tenantId), eq(authors.id, authorId)));
+    });
   }
 
   async setDeactivated(
@@ -184,33 +204,23 @@ export class DrizzleAuthorRepository implements AuthorRepository {
     authorId: string,
     at: Date | null,
   ): Promise<void> {
-    await this.db
-      .update(authors)
-      .set({ deactivatedAt: at, updatedAt: new Date() })
-      .where(and(eq(authors.tenantId, tenantId), eq(authors.id, authorId)));
-  }
-
-  async countActiveAdmins(tenantId: TenantId): Promise<number> {
-    const [row] = await this.db
-      .select({ total: count() })
-      .from(authors)
-      .where(
-        and(
-          eq(authors.tenantId, tenantId),
-          eq(authors.role, 'admin'),
-          isNull(authors.deactivatedAt),
-        ),
-      );
-    return Number(row?.total ?? 0);
+    return withTenant(this.db, tenantId, async (tx) => {
+      await tx
+        .update(authors)
+        .set({ deactivatedAt: at, updatedAt: new Date() })
+        .where(and(eq(authors.tenantId, tenantId), eq(authors.id, authorId)));
+    });
   }
 
   async existsWithUsername(tenantId: TenantId, username: string): Promise<boolean> {
-    const [row] = await this.db
-      .select({ id: authors.id })
-      .from(authors)
-      .where(and(eq(authors.tenantId, tenantId), eq(authors.username, username)))
-      .limit(1);
-    return Boolean(row);
+    return withTenant(this.db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select({ id: authors.id })
+        .from(authors)
+        .where(and(eq(authors.tenantId, tenantId), eq(authors.username, username)))
+        .limit(1);
+      return Boolean(row);
+    });
   }
 
   async touchLastSeen(
@@ -220,33 +230,37 @@ export class DrizzleAuthorRepository implements AuthorRepository {
   ): Promise<void> {
     // The staleness test is part of the UPDATE rather than a read followed by a
     // write: two concurrent requests would otherwise both decide to write.
-    await this.db
-      .update(authors)
-      .set({ lastSeenAt: new Date() })
-      .where(
-        and(
-          eq(authors.tenantId, tenantId),
-          eq(authors.id, authorId),
-          or(isNull(authors.lastSeenAt), lt(authors.lastSeenAt, staleBefore)),
-        ),
-      );
+    return withTenant(this.db, tenantId, async (tx) => {
+      await tx
+        .update(authors)
+        .set({ lastSeenAt: new Date() })
+        .where(
+          and(
+            eq(authors.tenantId, tenantId),
+            eq(authors.id, authorId),
+            or(isNull(authors.lastSeenAt), lt(authors.lastSeenAt, staleBefore)),
+          ),
+        );
+    });
   }
 
   async findById(tenantId: TenantId, authorId: string): Promise<Author | null> {
-    const [row] = await this.db
-      .select({ author: authors, avatarUrl: media.url, avatarVariants: media.variants })
-      .from(authors)
-      .leftJoin(
-        media,
-        and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, tenantId)),
-      )
-      .where(and(eq(authors.tenantId, tenantId), eq(authors.id, authorId)))
-      .limit(1);
+    return withTenant(this.db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select({ author: authors, avatarUrl: media.url, avatarVariants: media.variants })
+        .from(authors)
+        .leftJoin(
+          media,
+          and(eq(media.id, authors.avatarMediaId), eq(media.tenantId, tenantId)),
+        )
+        .where(and(eq(authors.tenantId, tenantId), eq(authors.id, authorId)))
+        .limit(1);
 
-    if (!row) return null;
-    return toDomain(
-      row.author,
-      row.avatarUrl ? { url: row.avatarUrl, variants: row.avatarVariants ?? {} } : null,
-    );
+      if (!row) return null;
+      return toDomain(
+        row.author,
+        row.avatarUrl ? { url: row.avatarUrl, variants: row.avatarVariants ?? {} } : null,
+      );
+    });
   }
 }

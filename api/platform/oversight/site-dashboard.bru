@@ -1,0 +1,7 @@
+meta { name: Oversight - a site's dashboard, type: http, seq: 3 }
+get { url: {{adminBase}}/platform/tenants/{{tenantId}}/dashboard?range=30d&tz=Asia/Phnom_Penh, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission site.oversee on :tenantId: tier super_admin only.
+  Same payload as GET /admin/v1/dashboard/analytics, whole-site scope.
+}

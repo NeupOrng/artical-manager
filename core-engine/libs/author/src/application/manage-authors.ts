@@ -1,13 +1,13 @@
 import { newId, type TenantId } from '@core/shared';
 import type { AuthorRole } from '../domain/author';
 import {
-  assertCanChangeRole,
   assertCanDeactivate,
   isActive,
   normaliseAndValidateUsername,
   statusOf,
 } from '../domain/access';
 import {
+  AdminRoleNotAssignableError,
   AuthorAlreadyActiveError,
   AuthorDeactivatedError,
   AuthorEmailInUseError,
@@ -15,6 +15,7 @@ import {
   AuthorUsernameTakenError,
 } from '../domain/errors';
 import type { AuthorChanges, AuthorRepository } from './ports';
+import type { AccessDirectory, MemberRole } from './access-ports';
 import {
   IdentityConflictError,
   type IdentityProvider,
@@ -36,9 +37,14 @@ import {
 /** How long an invite link stays usable. Long enough for a working day to pass. */
 export const INVITE_TTL = '72h';
 
+/** An edit from the Authors page: profile fields (our row) plus the role (Keto). */
+export type AuthorUpdate = AuthorChanges & { role?: AuthorRole };
+
 export interface AuthorManagementDeps {
   authors: AuthorRepository;
   identities: IdentityProvider;
+  /** Roles live here, in Keto — never on the author row. */
+  access: AccessDirectory;
 }
 
 const normaliseEmail = (email: string) => email.trim().toLowerCase();
@@ -60,8 +66,15 @@ export async function inviteAuthor(
     name: string;
     email: string;
     role: AuthorRole;
+    /** Who is handing out the role. Only a platform operator may appoint an admin. */
+    grantedBy: 'site' | 'platform';
   },
 ): Promise<{ authorId: string; invite: IssuedRecoveryLink }> {
+  // Before any I/O: a refused request must leave nothing behind.
+  if (input.role === 'admin' && input.grantedBy === 'site') {
+    throw new AdminRoleNotAssignableError();
+  }
+
   const username = normaliseAndValidateUsername(input.username);
   const email = normaliseEmail(input.email);
   const name = input.name.trim();
@@ -98,8 +111,16 @@ export async function inviteAuthor(
     username,
     name,
     email,
-    role: input.role,
   });
+
+  // If this write fails, the author exists with NO role and can do nothing
+  // (fails closed). The admin fixes it by setting a role through updateAuthor.
+  if (input.role === 'admin') {
+    await deps.access.appointAdmin(input.tenantId, authorId);
+  }
+  else {
+    await deps.access.setMemberRole(input.tenantId, authorId, input.role);
+  }
 
   // Last: a link issued before the row existed would let someone set a password
   // for an account the API does not recognise, which is a 403 they cannot fix.
@@ -138,7 +159,7 @@ export async function updateAuthor(
     tenantId: TenantId;
     actorId: string;
     authorId: string;
-    changes: AuthorChanges;
+    changes: AuthorUpdate;
   },
 ): Promise<void> {
   const author = await deps.authors.findById(input.tenantId, input.authorId);
@@ -149,12 +170,16 @@ export async function updateAuthor(
   const email = input.changes.email ? normaliseEmail(input.changes.email) : undefined;
   const role = input.changes.role;
 
-  if (role && role !== author.role) {
-    assertCanChangeRole({
-      target: author,
-      activeAdmins: await deps.authors.countActiveAdmins(input.tenantId),
-      newRole: role,
-    });
+  // Decided before any write so a refusal changes nothing. The admin is
+  // appointed and replaced only by a platform operator, so neither moving
+  // someone to admin nor demoting the admin is possible here.
+  let memberRole: MemberRole | null = null;
+  if (role) {
+    const current = await deps.access.roleOf(input.tenantId, input.authorId);
+    if (role !== current) {
+      if (role === 'admin' || current === 'admin') throw new AdminRoleNotAssignableError();
+      memberRole = role;
+    }
   }
 
   const traits: { name?: string; email?: string } = {};
@@ -174,8 +199,11 @@ export async function updateAuthor(
   await deps.authors.update(input.tenantId, input.authorId, {
     ...(name ? { name } : {}),
     ...(email ? { email } : {}),
-    ...(role ? { role } : {}),
   });
+
+  // Last: identity and row are idempotent, and the role is the write most
+  // worth retrying on its own.
+  if (memberRole) await deps.access.setMemberRole(input.tenantId, input.authorId, memberRole);
 }
 
 /**
@@ -198,7 +226,6 @@ export async function deactivateAuthor(
     assertCanDeactivate({
       target: author,
       actorId: input.actorId,
-      activeAdmins: await deps.authors.countActiveAdmins(input.tenantId),
     });
     await deps.authors.setDeactivated(input.tenantId, input.authorId, input.now);
   }
@@ -220,4 +247,18 @@ export async function reactivateAuthor(
     await deps.authors.setDeactivated(input.tenantId, input.authorId, null);
   }
   await deps.identities.setActive(author.kratosIdentityId, true);
+}
+
+/**
+ * A platform operator names the site's one admin. The previous admin, if any,
+ * becomes an editor in the same atomic Keto write (see AccessDirectory).
+ */
+export async function appointSiteAdmin(
+  deps: AuthorManagementDeps,
+  input: { tenantId: TenantId; authorId: string },
+): Promise<{ previousAdminId: string | null }> {
+  const author = await deps.authors.findById(input.tenantId, input.authorId);
+  if (!author) throw new AuthorNotFoundError(input.authorId);
+  if (!isActive(author)) throw new AuthorDeactivatedError();
+  return deps.access.appointAdmin(input.tenantId, input.authorId);
 }

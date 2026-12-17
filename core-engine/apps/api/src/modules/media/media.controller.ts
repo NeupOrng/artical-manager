@@ -42,10 +42,10 @@ import {
 /**
  * ADMIN surface, behind the Kratos session.
  *
- * WAS guarded by TenantContextGuard (Kong's tenant API key) as interim
+ * WAS guarded by TenantContextGuard (then a gateway-set tenant credential) as interim
  * scaffolding while Kratos and Oathkeeper did not exist. That broke the moment
- * /admin/v1 moved behind Oathkeeper: Kong's key-auth plugin is what set
- * X-Consumer-Custom-ID, and removing it from the admin service left every route
+ * /admin/v1 moved behind Oathkeeper: the gateway's tenant-credential plugin is what set
+ * the tenant header, and removing it from the admin service left every route
  * here returning "Missing tenant credential".
  *
  * The lesson worth keeping — a controller's auth is coupled to the GATEWAY

@@ -1,0 +1,16 @@
+meta { name: Refusal - editing the domain through site settings, type: http, seq: 3 }
+patch { url: {{adminBase}}/site/settings, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "domain": "hijack.example.com" }
+}
+docs {
+  Expect 400. domain is not a property of the site-settings body; unknown fields
+  are rejected, not ignored. Only a platform operator can change a domain. Run
+  with a site admin session.
+}
+tests {
+  test("domain in site settings is a 400", function () {
+    expect(res.getStatus()).to.equal(400);
+  });
+}
