@@ -5,7 +5,7 @@ import * as schema from '@core/database';
 import { DrizzleTenantRepository } from './drizzle-tenant.repository';
 
 /**
- * Runs against the seeded local database. Run `task db:seed` first.
+ * Runs against the seeded local database. Run `task db:seed:demo` first.
  *
  * These exist because `listAllWithStats` shipped once returning **zero for every
  * count** — the correlated subquery it originally used did not render the outer

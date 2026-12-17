@@ -105,7 +105,7 @@ the adapter contract test** in `test/integration/dashboard-analytics.int.spec.ts
 
 | Task | Does |
 |---|---|
-| `task dev` | Starts `umami-db` (creates the `umami` database, idempotent) and `umami` |
+| `task dev` | Starts `db-init` (creates the `umami` database among others, idempotent) and `umami` |
 | `task analytics:provision` | One Umami website per tenant, id stored on the tenant; rotates Umami's first-boot password to `UMAMI_ADMIN_PASSWORD`. Idempotent; refuses the dev password in production. |
 | `task db:seed:views` | DEV ONLY. 90 days of synthetic readership through the real ingest path, plus matching `article_views`. Refuses if views exist; `-- --reset` wipes `article_views` and **recreates** each site's Umami website (new id on the tenant). |
 

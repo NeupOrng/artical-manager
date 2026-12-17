@@ -1,0 +1,15 @@
+// Cloudflare Workers config. Build first with the Workers preset:
+//   NITRO_PRESET=cloudflare_module pnpm build
+// then deploy with `npx wrangler deploy`. In Cloudflare's Git integration
+// (Workers Builds) those are the build and deploy commands; the root
+// directory is this folder. Runtime values (NUXT_*) are set as Variables and
+// Secrets on the Worker, never here. See docs/deployment.md.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "artical-backoffice",
+  "main": "./.output/server/index.mjs",
+  "assets": { "directory": "./.output/public", "binding": "ASSETS" },
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true }
+}

@@ -8,7 +8,8 @@
  * proves nothing and reports success.
  *
  * Requires a running stack and a seeded database:
- *   task dev  (or: task up && task db:seed && task db:seed:authors)
+ *   task dev && task db:seed:demo && task db:seed:authors
+ *   (task dev alone no longer seeds demo content — these tests need it)
  */
 
 export const GATEWAY = process.env.GATEWAY_URL ?? 'http://localhost:8000';

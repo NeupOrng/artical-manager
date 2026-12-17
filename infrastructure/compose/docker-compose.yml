@@ -107,16 +107,20 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:9000}
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      MINIO_BUCKET: ${MINIO_BUCKET}
-      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:9000}
+      # Object storage. Unset S3_* -> the local MinIO container. Set them in
+      # .env -> Cloudflare R2 (or any S3-compatible store). See
+      # core-engine/docs/media-and-uploads.md.
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_SIGNING_ENDPOINT: ${S3_SIGNING_ENDPOINT:-${S3_ENDPOINT:-http://localhost:9000}}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER}}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD}}
+      S3_BUCKET: ${S3_BUCKET:-${MINIO_BUCKET}}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:9000/media}
       # Kratos ADMIN api — inviting and deactivating authors. Internal only.
       KRATOS_ADMIN_URL: http://kratos:4434
       # Readership analytics. Deliberately NOT a depends_on: the API must start
@@ -151,16 +155,20 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_POOLER_HOST:-${DB_HOST:-postgres}}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
       DATABASE_POOL_MAX: 5
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:9000}
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      MINIO_BUCKET: ${MINIO_BUCKET}
-      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:9000}
+      # Object storage. Unset S3_* -> the local MinIO container. Set them in
+      # .env -> Cloudflare R2 (or any S3-compatible store). See
+      # core-engine/docs/media-and-uploads.md.
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_SIGNING_ENDPOINT: ${S3_SIGNING_ENDPOINT:-${S3_ENDPOINT:-http://localhost:9000}}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER}}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD}}
+      S3_BUCKET: ${S3_BUCKET:-${MINIO_BUCKET}}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:9000/media}
 
   # ---------------------------------------------------------------------------
   # Ory stack.
@@ -182,10 +190,10 @@ services:
   kratos-migrate:
     image: oryd/kratos:v1.3.1
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/kratos?sslmode=disable
+      DSN: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/kratos?sslmode=${DB_SSLMODE:-disable}
     command: migrate sql -e --yes
     restart: 'no'
 
@@ -199,7 +207,7 @@ services:
       # Kratos does no ${VAR} substitution inside kratos.yml, so the values that
       # must not be committed are supplied here using its own env-override
       # naming (nested keys uppercased, joined by underscore).
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/kratos?sslmode=disable
+      DSN: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/kratos?sslmode=${DB_SSLMODE:-disable}
       SECRETS_COOKIE: ${KRATOS_COOKIE_SECRET}
       SECRETS_CIPHER: ${KRATOS_CIPHER_SECRET}
       COURIER_SMTP_CONNECTION_URI: smtps://test:test@mailslurper:1025/?skip_ssl_verify=true&legacy_ssl=true
@@ -238,12 +246,16 @@ services:
       start_period: 15s
 
   hydra-migrate:
+    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
+    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
+    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
+    profiles: ['ory-extra']
     image: oryd/hydra:v2.2.0
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/hydra?sslmode=disable
+      DSN: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/hydra?sslmode=${DB_SSLMODE:-disable}
     command: migrate sql -e --yes
     restart: 'no'
 
@@ -252,13 +264,17 @@ services:
   # client later is an Oathkeeper authenticator swap rather than a new service.
   # See ory/hydra/README.md.
   hydra:
+    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
+    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
+    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
+    profiles: ['ory-extra']
     image: oryd/hydra:v2.2.0
     restart: unless-stopped
     depends_on:
       hydra-migrate:
         condition: service_completed_successfully
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/hydra?sslmode=disable
+      DSN: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/hydra?sslmode=${DB_SSLMODE:-disable}
       SECRETS_SYSTEM: ${HYDRA_SYSTEM_SECRET}
     command: serve all --config /etc/config/hydra/hydra.yml --dev
     volumes:
@@ -268,12 +284,16 @@ services:
       - '127.0.0.1:${HYDRA_ADMIN_PORT:-4445}:4445'
 
   keto-migrate:
+    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
+    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
+    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
+    profiles: ['ory-extra']
     image: oryd/keto:v0.12.0
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/keto?sslmode=disable
+      DSN: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/keto?sslmode=${DB_SSLMODE:-disable}
     command: migrate up --yes --config /etc/config/keto/keto.yml
     volumes:
       - ../ory/keto:/etc/config/keto:ro
@@ -282,13 +302,17 @@ services:
   # Running and migrated, but NOT the permission authority — RoleGuard in NestJS
   # reads authors.role. See ory/keto/README.md for the switch criteria.
   keto:
+    # Not started by default (decided 2026-12-16): nothing uses Hydra or Keto
+    # yet, and the production VPS has 2 GB. Config is kept so enabling them is
+    # `--profile ory-extra`, not a rebuild. See root CLAUDE.md §2.
+    profiles: ['ory-extra']
     image: oryd/keto:v0.12.0
     restart: unless-stopped
     depends_on:
       keto-migrate:
         condition: service_completed_successfully
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/keto?sslmode=disable
+      DSN: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/keto?sslmode=${DB_SSLMODE:-disable}
     command: serve --config /etc/config/keto/keto.yml
     volumes:
       - ../ory/keto:/etc/config/keto:ro
@@ -358,26 +382,35 @@ services:
   # browser and no site ever talks to it, and production publishes no port. If
   # it is down the dashboard degrades to editorial figures and nothing else
   # notices — article_views in the content database stays the authoritative log.
-  umami-db:
+  # Creates every database the stack needs, if missing: the app's, plus one
+  # each for Kratos, Hydra, Keto and Umami (each runs its own migrations and
+  # must never share tables with content). Runs against whichever Postgres the
+  # DB_* vars name — the local container, or Neon in production. A one-shot
+  # container rather than an init script because init scripts only run on an
+  # EMPTY local data directory, and never on a managed database.
+  db-init:
     image: postgres:17-alpine
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      PGHOST: postgres
-      PGUSER: ${POSTGRES_USER}
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: ${POSTGRES_DB}
-    # Its own DATABASE, like the Ory services (see ../postgres/init): Umami runs
-    # its own migrations and must never share tables with content. A one-shot
-    # container rather than an init script because init scripts only run on an
-    # EMPTY data directory, and every existing volume predates this service.
+      PGHOST: ${DB_HOST:-postgres}
+      PGUSER: ${DB_USER:-${POSTGRES_USER}}
+      PGPASSWORD: ${DB_PASSWORD:-${POSTGRES_PASSWORD}}
+      PGSSLMODE: ${DB_SSLMODE:-disable}
+      # Any database that already exists, to connect to before the others do.
+      PGDATABASE: ${DB_ADMIN_DATABASE:-${POSTGRES_DB}}
+      APP_DB: ${DB_NAME:-${POSTGRES_DB}}
     entrypoint: >
-      /bin/sh -c "
-      psql -tAc \"SELECT 1 FROM pg_database WHERE datname = 'umami'\" | grep -q 1 ||
-      psql -c 'CREATE DATABASE umami' &&
-      echo 'umami database ready'
-      "
+      /bin/sh -c '
+      set -e;
+      for db in "$$APP_DB" kratos hydra keto umami; do
+        if psql -tAc "SELECT 1 FROM pg_database WHERE datname = '"'"'$$db'"'"'" | grep -q 1; then
+          echo "kept    $$db";
+        else
+          psql -c "CREATE DATABASE \"$$db\"" && echo "created $$db";
+        fi;
+      done'
     restart: 'no'
 
   umami:
@@ -387,10 +420,10 @@ services:
     image: ghcr.io/umami-software/umami:3.3.1
     restart: unless-stopped
     depends_on:
-      umami-db:
+      db-init:
         condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/umami
+      DATABASE_URL: postgresql://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/umami?sslmode=${DB_SSLMODE:-disable}
       APP_SECRET: ${UMAMI_APP_SECRET}
       DISABLE_TELEMETRY: 1
       DISABLE_UPDATES: 1

@@ -8,9 +8,15 @@ import {
   GAMING_ARTICLES,
   type FixtureArticle,
 } from './articles.fixture';
+import { SITE_TENANTS } from './site-tenants';
 
 /**
- * Development seed. Never run against production — this is not a migration.
+ * DEMO content seed — dev only, never production, and no longer part of
+ * `task dev` (decided 2026-12-15: fresh stacks start empty). Run it by hand
+ * with `task db:seed:demo`. Tenant identities come from site-tenants.ts.
+ *
+ * Its covers point at http://localhost:9000/media/seed/..., which exist only
+ * in a MinIO volume that already had them; on a fresh volume or on R2 they 404.
  *
  * The two tenants mirror the projects in /websites. Domains are LOCAL
  * PLACEHOLDERS: the real ones are still TBD in each site's CLAUDE.md, and
@@ -26,10 +32,7 @@ import {
  */
 const TENANTS = [
   {
-    id: '0198f000-0000-7000-8000-000000000001',
-    name: 'Technology Site',
-    domain: 'technology-site.localhost',
-    nicheLabel: 'technology',
+    ...SITE_TENANTS.technology,
     categories: ['reviews', 'guides', 'news'],
     articles: TECHNOLOGY_ARTICLES,
     // The FIRST author is the lead: an admin who authors every fixture
@@ -60,10 +63,7 @@ const TENANTS = [
     ],
   },
   {
-    id: '0198f000-0000-7000-8000-000000000002',
-    name: 'Gaming Site',
-    domain: 'gaming-site.localhost',
-    nicheLabel: 'gaming',
+    ...SITE_TENANTS.gaming,
     categories: ['reviews', 'guides', 'news', 'esports'],
     articles: GAMING_ARTICLES,
     authors: [

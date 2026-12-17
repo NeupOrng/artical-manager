@@ -8,12 +8,13 @@ root `CLAUDE.md`.
 Only `core-engine` deploys from here. `/admin` and `/websites/*` run on managed
 hosting in production and are **not** in `docker-compose.yml`.
 
-**Two compose files, on purpose:**
+**Three compose files, on purpose:**
 
 | File | Contents | Used by |
 |---|---|---|
-| `docker-compose.yml` | core-engine only — what actually ships to the VPS | `task up`, deploys |
+| `docker-compose.yml` | core-engine — the base both dev and production build on | `task up`, `task dev`, deploys |
 | `docker-compose.sites.yml` | the three frontends — both tenant sites **and the backoffice** — **dev only, never deployed** | `task dev` |
+| `docker-compose.prod.yml` | production override: prebuilt GHCR images, **no published ports**, Cloudflare Tunnel, nightly backup, rendered Ory config, 2 GB sizing; MinIO/mail catcher off | `deploy/deploy.sh`, run by the tag-triggered `.github/workflows/deploy.yml` — see `../docs/deployment.md` §8 |
 
 `task dev` layers both so local development is one command and one
 `docker compose ps`; `task up` gives you the production-shaped stack alone. Keep
@@ -68,8 +69,10 @@ accidental exposure.
 **Umami (readership analytics) is internal-only and has no Kong route.** The API
 forwards views to it on the Docker network and reads reports back; no browser or
 site talks to it. It lives in its own `umami` database on the same Postgres,
-created by the one-shot `umami-db` service (idempotent, unlike init scripts,
-which only run on an empty volume). The image is **pinned — `3.3.1`, no `v`** —
+created by the one-shot `db-init` service (idempotent, unlike init scripts,
+which only run on an empty volume). `db-init` creates every database the stack
+needs, on the container or a managed Postgres — see
+`../core-engine/docs/database-and-migrations.md`. The image is **pinned — `3.3.1`, no `v`** —
 because the API adapter is written against that version. Dev publishes its UI on
 `127.0.0.1:${UMAMI_PORT}` for inspecting data; production publishes nothing.
 Provision with `task analytics:provision`. Rules and verified API facts:
@@ -85,7 +88,7 @@ ory/
   keto/        (empty — deferred, see root CLAUDE.md §5)
   hydra/       (empty — deferred)
 postgres/      Init scripts, tuning
-minio/         Bucket + public-read policy bootstrap
+minio/         Bucket + public-read policy bootstrap (local dev; production media is on Cloudflare R2)
 monitoring/
   grafana/     Dashboards, datasources
   prometheus/  Scrape config
@@ -102,8 +105,20 @@ Oathkeeper config lives in `ory/` alongside Kratos once added.
 - **All config is committed.** `kong.yml`, Kratos/Oathkeeper YAML, Prometheus scrape
   config — the entire gateway and identity layer must rebuild from this repo. If a
   setting only exists on the VPS, it doesn't exist.
-- **No secrets in git.** Only `.env.example` with placeholder values. Real secrets
-  live on the host and in the managed host's env settings.
+- **No secrets in git.** Only `.env.example` with placeholder values. Production
+  secrets live in the GitHub **`production` environment** (decided 2026-12-16);
+  the VPS `.env` is generated from it on every tag deploy by
+  `deploy/render-env.sh` and installed by `deploy/install-env.sh`, so a hand
+  edit on the server lasts only until the next deploy. Frontend values live in
+  each Worker's settings.
+- **Some values can never change after the first deploy** — `POSTGRES_USER`,
+  `POSTGRES_PASSWORD`, `POSTGRES_DB`, `KRATOS_CIPHER_SECRET`. `install-env.sh`
+  refuses a deploy that would change one. Do not "fix" that by removing a key
+  from its list: the failure it prevents is the database refusing every
+  connection, or every encrypted identity value becoming unreadable.
+- **`.env` values are written single-quoted.** Compose reads them literally; an
+  unquoted `$$` becomes `$`. Kratos' cipher secret must be **exactly 32**
+  characters.
 - **No hardcoded values in application code.** New env vars are added here first.
 - Kong runs **DB-less** with declarative config — no Postgres dependency for the
   gateway, and config lives in version control.
@@ -173,9 +188,8 @@ different provider, not another volume on the same machine:
 
 | What | How | Why |
 |---|---|---|
-| Postgres | WAL-G or `pg_dump` on a schedule | All content. Irreplaceable. |
-| Postgres `umami` database | same schedule — dump **every** database, not only `artical` | Readership history (sources, devices) that `article_views` does not carry. |
-| MinIO | mirror to external object storage | Images. `og:image` breaks without them. |
+| Postgres | Nightly `pg_dump` of `artical`, `kratos` and `umami` (Hydra and Keto do not run) to the private `artical-backups` R2 bucket — the `backup` service, `backup/backup.sh`. Running since 2026-12-16; **a restore from it has not yet been tested in production.** | All content, identities and readership history. Irreplaceable. |
+| Media (R2 in production) | R2 lives off the VPS, so losing the VPS doesn't touch it. It is not versioned, so a periodic copy to another provider still guards against deletion. MinIO holds dev data only. | Images. `og:image` breaks without them. |
 | Redis | volume snapshot + AOF | Kong's ACME certificates. No application data. |
 | Config | git | Whole gateway/identity layer rebuilds from the repo. |
 
@@ -216,4 +230,4 @@ Alerts that must page a human:
 
 - `../core-engine/docs/auth-request-flow.md` — what Kong and Oathkeeper must do
 - `../core-engine/docs/background-work.md` — the polled sweep
-- `../core-engine/docs/media-and-uploads.md` — MinIO public-read requirements
+- `../core-engine/docs/media-and-uploads.md` — public-read requirements, MinIO (dev) vs R2 (production) config, R2 bucket setup

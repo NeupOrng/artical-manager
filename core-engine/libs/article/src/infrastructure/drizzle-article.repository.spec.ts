@@ -11,7 +11,7 @@ import { DrizzleArticleRepository } from './drizzle-article.repository';
  * what it protects is cross-customer data separation.
  *
  * Runs against the seeded local database, which deliberately gives BOTH tenants
- * an article at the slug `shared-slug-across-tenants`. Run `task db:seed` first.
+ * an article at the slug `shared-slug-across-tenants`. Run `task db:seed:demo` first.
  */
 const TECH = asTenantId('0198f000-0000-7000-8000-000000000001');
 const GAMING = asTenantId('0198f000-0000-7000-8000-000000000002');

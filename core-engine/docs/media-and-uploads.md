@@ -1,8 +1,8 @@
 # Media & uploads
 
-Read before touching uploads, MinIO, or anything that produces an image URL.
+Read before touching uploads, object storage (MinIO / R2), or anything that produces an image URL.
 
-## Uploads go browser → MinIO directly
+## Uploads go browser → object storage directly
 
 **Never proxy an upload through a frontend server route or through the API.**
 
@@ -16,7 +16,7 @@ The flow:
 1. admin  → POST /admin/v1/media/presign  { filename, contentType, size }
 2. API    → validates type/size, resolves tenant, returns
             { uploadUrl, publicUrl, fields, mediaId }
-3. browser→ PUT the file straight to MinIO using uploadUrl
+3. browser→ PUT the file straight to the bucket (MinIO / R2) using uploadUrl
 4. admin  → POST /admin/v1/media/:mediaId/confirm
 5. API    → verifies the object exists, records the Media row
 ```
@@ -47,16 +47,67 @@ after the object is confirmed present.
 - stable — never a presigned URL with an expiry, or the preview breaks the moment
   the signature lapses
 
-This is why MinIO gets a public read-only route through Kong on its own hostname,
-even though nothing else in `core-engine` is publicly reachable.
+In production this is the R2 bucket's custom domain (below), served from
+Cloudflare's edge — not from the VPS.
 
-## Put a CDN in front
+## Storage backends: MinIO in dev, Cloudflare R2 in production
 
-Images are the bulk of egress and the VPS is a single machine. A CDN (Cloudflare's
-free tier is sufficient) in front of `media.example.com` takes that traffic off the
-VPS and — more importantly — keeps `og:image` resolving for already-cached assets
-during a VPS outage. That preserves the property that the public sites survive
-backend downtime.
+Decided 2026-12-15. One adapter (`libs/media/src/infrastructure/s3-object-storage.ts`)
+talks to any S3-compatible store; **which one is configuration only** — the
+`S3_*` env vars. Nothing branches on the provider.
+
+| Var | Local MinIO (default when unset) | Cloudflare R2 |
+|---|---|---|
+| `S3_ENDPOINT` | `http://minio:9000` | `https://<account-id>.r2.cloudflarestorage.com` |
+| `S3_SIGNING_ENDPOINT` | `http://localhost:9000` | defaults to `S3_ENDPOINT` |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | MinIO root user | R2 API token, *Object Read & Write*, scoped to the bucket |
+| `S3_BUCKET` | `media` | the R2 bucket name |
+| `S3_REGION` | `us-east-1` | `auto` |
+| `MEDIA_PUBLIC_BASE_URL` | `http://localhost:9000/media` | the bucket's custom domain, e.g. `https://media.example.com` |
+
+`MEDIA_PUBLIC_BASE_URL` is the **bucket root**: an object is served at
+`<base>/<objectKey>`. MinIO is path-style, so its base includes `/media`; an R2
+custom domain serves keys at its root, so it has no bucket segment.
+
+Two things the adapter does on purpose:
+
+- **`forcePathStyle: true`** — MinIO needs it; R2 accepts it.
+- **Checksums `WHEN_REQUIRED`** — AWS SDK ≥ 3.729 adds CRC32 checksums by default,
+  and on a *presigned* PUT that signs the checksum of an empty body into the URL,
+  so the browser's real upload fails. Cloudflare's R2 docs prescribe this setting.
+
+### R2 bucket setup (Cloudflare dashboard)
+
+1. **Custom domain** — bucket → Settings → Custom Domains → connect e.g.
+   `media.example.com` (the zone must be on the same Cloudflare account). This is
+   what `og:image` points at. Do **not** use the `r2.dev` URL in production — it
+   is rate-limited and uncached.
+2. **CORS** — bucket → Settings → CORS policy. The browser PUTs straight to R2
+   from the backoffice origin, so without this every upload fails preflight:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://admin.example.com", "http://localhost:3001"],
+       "AllowedMethods": ["PUT", "GET", "HEAD"],
+       "AllowedHeaders": ["Content-Type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+3. **API token** — R2 → Manage API tokens → *Object Read & Write*, scoped to this
+   bucket only. It yields the access key id and secret for `S3_*`.
+
+Use **one bucket per environment** (e.g. a dev bucket and a prod bucket) — the
+bucket name is permanent, and a shared bucket lets dev uploads land beside
+production ones.
+
+## Keep media off the VPS
+
+Images are the bulk of egress and the VPS is a single machine. R2 behind a
+custom domain serves media from Cloudflare's edge, so it never touches the VPS
+and `og:image` keeps resolving during a VPS outage. That preserves the property
+that the public sites survive backend downtime.
 
 ## Author avatars
 

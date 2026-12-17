@@ -15,50 +15,58 @@ import type {
 import type { AllowedContentType } from '../domain/media';
 
 /**
- * MinIO is S3-compatible, so the AWS SDK works unchanged. forcePathStyle is
- * required — MinIO serves buckets as /bucket/key rather than as subdomains.
+ * Any S3-compatible store: MinIO in local dev, Cloudflare R2 in production.
+ * Which one is purely configuration (S3_* env vars) — nothing here branches on
+ * the provider.
+ *
+ * forcePathStyle: MinIO requires it (/bucket/key, not bucket.host), and R2
+ * accepts it, so one setting serves both.
+ *
+ * Checksums WHEN_REQUIRED: since v3.729 the SDK adds CRC32 checksums by
+ * default, which on a presigned PUT signs a checksum of an EMPTY body into the
+ * URL — the browser's real upload then fails verification. Cloudflare's R2
+ * docs prescribe this setting; MinIO is unaffected by it.
  */
 @Injectable()
 export class S3ObjectStorage implements ObjectStorage {
-  /** Server-side reads and writes. Internal endpoint, never leaves the network. */
+  /** Server-side reads and writes. Internal endpoint where there is one. */
   private readonly client: S3Client;
   /**
    * Signing only. Separate because a presigned URL's signature is bound to the
    * host it was signed against: sign with the internal `minio:9000` and the
    * browser cannot resolve it, while rewriting the host afterwards invalidates
    * the signature. Both clients share credentials; only the endpoint differs.
+   * On R2 both endpoints are the same public one.
    */
   private readonly signingClient: S3Client;
   private readonly bucket: string;
+  /** Public URL of the bucket root — see MEDIA_PUBLIC_BASE_URL in env.ts. */
   private readonly publicBaseUrl: string;
   private readonly presignTtl: number;
 
   constructor(@Inject(ConfigService) config: ConfigService) {
-    this.bucket = config.getOrThrow<string>('MINIO_BUCKET');
-    // The browser-reachable base. Deliberately separate from the internal
-    // endpoint: the API talks to minio:9000 inside Docker, while og:image must
-    // be an absolute URL a crawler on the public internet can fetch.
+    this.bucket = config.getOrThrow<string>('S3_BUCKET');
     this.publicBaseUrl = config.getOrThrow<string>('MEDIA_PUBLIC_BASE_URL').replace(/\/$/, '');
     this.presignTtl = config.get<number>('MEDIA_PRESIGN_TTL_SECONDS') ?? 300;
 
-    const credentials = {
-      accessKeyId: config.getOrThrow<string>('MINIO_ACCESS_KEY'),
-      secretAccessKey: config.getOrThrow<string>('MINIO_SECRET_KEY'),
-    };
-    const region = config.get<string>('MINIO_REGION') ?? 'us-east-1';
+    const shared = {
+      region: config.get<string>('S3_REGION') ?? 'us-east-1',
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: config.getOrThrow<string>('S3_ACCESS_KEY_ID'),
+        secretAccessKey: config.getOrThrow<string>('S3_SECRET_ACCESS_KEY'),
+      },
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
+    } as const;
 
     this.client = new S3Client({
-      endpoint: config.getOrThrow<string>('MINIO_ENDPOINT'),
-      region,
-      forcePathStyle: true,
-      credentials,
+      ...shared,
+      endpoint: config.getOrThrow<string>('S3_ENDPOINT'),
     });
-
     this.signingClient = new S3Client({
-      endpoint: config.getOrThrow<string>('MINIO_PUBLIC_ENDPOINT'),
-      region,
-      forcePathStyle: true,
-      credentials,
+      ...shared,
+      endpoint: config.getOrThrow<string>('S3_SIGNING_ENDPOINT'),
     });
   }
 
@@ -125,6 +133,8 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   publicUrl(objectKey: string): string {
-    return `${this.publicBaseUrl}/${this.bucket}/${objectKey}`;
+    // No bucket segment: the base already points at the bucket root. A custom
+    // domain on R2 serves keys at its root; MinIO's base includes /<bucket>.
+    return `${this.publicBaseUrl}/${objectKey}`;
   }
 }

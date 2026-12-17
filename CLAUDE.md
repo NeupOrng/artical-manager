@@ -36,8 +36,9 @@ later is additive: a new row, a domain, a site project, and authors.
   `fb_page_id`, `fb_page_access_token`, `hook_text`, `fb_post_id`, `fb_comment_id`
   so enabling this later is additive.
 - **Hydra in the login path, and Keto as the permission authority.** Revised
-  2026-08-08: both services are now **deployed and migrated**, but neither is in
-  the request path. The backoffice logs in with a first-party Kratos session;
+  2026-08-08: both services are configured, but neither is in the request
+  path. Revised 2026-12-16: they are **not started by default** (compose
+  profile `ory-extra`) to fit the 2 GB production VPS. The backoffice logs in with a first-party Kratos session;
   `RoleGuard` in NestJS reads `authors.role`. Enabling either is a config change,
   not a rebuild — see §5 and `infrastructure/ory/{hydra,keto}/README.md`.
 - **Scheduled auto-publish.** Removed by decision: publishing is immediate, so
@@ -84,9 +85,16 @@ This is a deliberate split and it drives several rules below.
 
 | Component | Where | Why |
 |---|---|---|
-| `core-engine` (API, worker, Postgres, Redis, MinIO, Kratos, Kong, Umami) | **One VPS**, Docker Compose, offsite backups | Persistent processes; low traffic; no need for horizontal scale |
-| `admin` | Managed host (Vercel-style) | Low traffic, ~10 authors |
-| `websites/*` | Managed host (Vercel-style), ISR + edge cache | Read traffic is the only thing that scales on a content site |
+| `core-engine` (API, worker, Postgres, Redis, Kratos, Oathkeeper, Kong, Umami) | **One VPS** — InterServer, 1 slice (1 core, 2 GB, US), Docker Compose. *Planned, not built:* reached only through Cloudflare Tunnel; nightly `pg_dump` to R2 | Persistent processes; low traffic; ~1 GB measured. Decided 2026-12-16 |
+| Media objects | **Cloudflare R2** (production), MinIO container (local dev) | Served from Cloudflare's edge behind a custom domain — off the VPS, survives a VPS outage |
+| `admin` | **Cloudflare** (Workers), managed | Low traffic, ~10 authors |
+| `websites/*` | **Cloudflare** (Workers), ISR + edge cache | Read traffic is the only thing that scales on a content site |
+
+Postgres stays on the VPS on purpose: a managed Postgres (Neon) was wired and
+priced on 2026-12-16 — the worker's 15 s sweep keeps it always awake (~$20/mo),
+and a US VPS querying an Asia database pays ~200 ms per query. The `DB_*` env
+vars still switch every connection to a managed Postgres if that changes; see
+`core-engine/docs/database-and-migrations.md`.
 
 Consequences that must hold in code:
 
@@ -97,8 +105,11 @@ Consequences that must hold in code:
 - With ISR + stale-while-revalidate, the public sites keep serving during a VPS
   outage. Backend downtime means "authors can't log in and publishes run late",
   not "the sites are down". Preserve that property.
+  **Not true yet (found 2026-12-16):** Nitro implements `isr` only on Vercel
+  and Netlify, so on Cloudflare Workers — and on Node — nothing is cached and
+  the sites go down with the VPS. See `docs/deployment.md` §10.
 - Managed hosts cap request body size (~4.5 MB on typical serverless functions).
-  **Media uploads must go browser → MinIO via presigned URL**, never proxied
+  **Media uploads must go browser → object storage (R2 / MinIO) via presigned URL**, never proxied
   through a frontend server route.
 
 ---
@@ -156,7 +167,7 @@ browser → /backoffice (Nuxt/Nitro proxy) → Kong → Oathkeeper → NestJS AP
   `task db:seed:admin`.
 - Public tenant site routes are unauthenticated and hit a separate public read API.
 
-Why Hydra and Keto run but are not used — revised 2026-08-08:
+Why Hydra and Keto are configured but not used — revised 2026-08-08, 2026-12-16:
 
 Hydra earns its place with third-party OAuth clients or several independent apps;
 we have one admin. Using it for a browser login would mean building a
@@ -166,7 +177,8 @@ authentication inside it. Keto earns its place when permissions become
 comparison against a row already loaded. Making Keto authoritative today would add
 a network hop to every request and create two sources of truth for one fact.
 
-Both are deployed so the eventual switch is config rather than infrastructure.
+Both stay configured (compose profile `ory-extra`, databases created by
+`db-init`) so the eventual switch is config rather than infrastructure.
 `oauth2_introspection` is already written in `oathkeeper.yml` at
 `enabled: false`. **NestJS does not change either way** — it reads one header and
 resolves the principal from the database. Protect that property.
@@ -280,10 +292,10 @@ See `core-engine/docs/article-status-lifecycle.md` for the status state machine.
 | Architecture | Domain-Driven Design, one bounded context per lib |
 | Background work | Polled from Postgres — no queue |
 | ORM | Drizzle |
-| Database | PostgreSQL |
+| Database | PostgreSQL 17, on the VPS (container); `DB_*` env vars can point it at a managed Postgres |
 | Styling (all frontends) | Tailwind CSS v4 — per-site themes, no shared preset |
 | Rich text editor | TipTap (Vue build) |
-| Media storage | MinIO (S3-compatible), presigned direct upload |
+| Media storage | Cloudflare R2 in production, MinIO in local dev — one S3 adapter, switched by `S3_*` env vars (2026-12-15); presigned direct upload |
 | Image processing | sharp — og/card/thumb WebP derivatives, worker-side |
 | Readership analytics | Umami 3.3.1, self-hosted, internal-only — see `core-engine/docs/readership-analytics.md` |
 | Gateway | Kong Gateway OSS, DB-less declarative config |
@@ -375,6 +387,7 @@ Do not implement these without asking.
 | `websites/CLAUDE.md` | What the public sites do, OG spec, ISR/revalidation contract |
 | `websites/*/CLAUDE.md` | Per-tenant domain knowledge |
 | `infrastructure/CLAUDE.md` | Compose topology, gateway/identity config, backups, monitoring |
+| `docs/deployment.md` | **Production deployment** — Cloudflare (R2, Tunnel, Workers), the VPS, first deploy, routine deploys, backups and restore, known gaps |
 | `/api` | Bruno collection — the live shape of every endpoint |
 | `docs/proposals/` | Approved plans not yet built. Read the relevant one before implementing it; once built, the docs it names become the source of truth. Open: `authors-management.md`. Built and kept as history: `dashboard-analytics-umami.md`. |
 | `core-engine/docs/readership-analytics.md` | View recording, dashboard analytics, Umami: the two stores, isolation, verified API facts, operating tasks |
