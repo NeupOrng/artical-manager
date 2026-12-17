@@ -106,10 +106,10 @@ services:
       # Seeds and keto:backfill write role tuples.
       KETO_READ_URL: http://keto:4466
       KETO_WRITE_URL: http://keto:4467
-      # db:seed:tenants creates the two sites' Hydra clients.
+      # No site client secrets here: in production every site's API client —
+      # the two original sites included — is generated from the backoffice
+      # (site → Credentials → Generate), so db:seed:tenants creates none.
       HYDRA_ADMIN_URL: http://hydra:4445
-      TECH_SITE_CLIENT_SECRET: ${TECH_SITE_CLIENT_SECRET:?set TECH_SITE_CLIENT_SECRET}
-      GAMING_SITE_CLIENT_SECRET: ${GAMING_SITE_CLIENT_SECRET:?set GAMING_SITE_CLIENT_SECRET}
       UMAMI_URL: http://umami:3000
       TECH_SITE_DOMAIN: ${TECH_SITE_DOMAIN:?set TECH_SITE_DOMAIN, e.g. tech.<domain>}
       GAMING_SITE_DOMAIN: ${GAMING_SITE_DOMAIN:?set GAMING_SITE_DOMAIN, e.g. gaming.<domain>}

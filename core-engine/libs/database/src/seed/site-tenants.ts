@@ -8,10 +8,11 @@ import { upsertSiteClient } from './hydra';
 /**
  * The tenant rows the platform cannot run without, and nothing else.
  *
- * Each site also gets its Hydra OAuth2 client (`clientId` below, secret from
- * `secretEnv`) — that is how a site's server authenticates to /public/v1 and
- * resolves to its tenant (tenants.hydra_client_id, decided 2026-12-17). New
- * sites get theirs from the platform UI; these two are the bootstrap.
+ * LOCAL DEV ONLY: when `secretEnv` is set, the site also gets a Hydra OAuth2
+ * client with a fixed id (`clientId` below), which the integration tests and the
+ * local site containers use. Production sets no such secret: every site's
+ * client is generated from the backoffice (Credentials → Generate), so this
+ * creates none there.
  *
  * A bootstrap step, like db:seed:admin — not demo content. It inserts no
  * categories, authors or articles; site admins create those in the backoffice.
@@ -78,7 +79,7 @@ async function main(): Promise<void> {
         console.log(`hydra    ${t.clientId} ${outcome}`);
       }
       else {
-        console.warn(`WARNING: ${t.secretEnv} is not set — ${t.name} gets no API client.`);
+        console.log(`no client ${t.name} — generate it in the backoffice (Credentials)`);
       }
       const verb = inserted.length ? 'created' : 'kept   ';
       console.log(`${verb}  ${t.name.padEnd(16)} ${t.id}  ${t.domain}`);
