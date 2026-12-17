@@ -9,7 +9,9 @@
 # one, so Kong stores the literal string and every request 401s. Verified the
 # hard way — see infrastructure/CLAUDE.md.
 #
-# Everything here is committed; the keys are not.
+# Everything here is committed. There are no secrets in it any more (the
+# per-site keys were replaced by Hydra clients on 2026-12-17); the template
+# step is kept so adding a variable later needs no compose change.
 #
 # See infrastructure/CLAUDE.md.
 
@@ -18,60 +20,56 @@ _transform: true
 
 services:
   # ---------------------------------------------------------------------------
-  # Public read API. Unauthenticated by user — readers are anonymous. The only
-  # credential is the tenant's key, which proves the caller is one of our own
-  # deployed sites.
+  # Public read API (revised 2026-12-17). Readers are anonymous; the caller is a
+  # SITE's server, holding a Hydra access token (client-credentials grant,
+  # scope public.read) from /oauth2/token below.
+  #
+  # Upstream is OATHKEEPER, which introspects the token against Hydra and sets
+  # X-OAuth-Client-Id. Kong cannot verify a Hydra token itself: its
+  # openid-connect and oauth2-introspection plugins are Enterprise-only (root
+  # CLAUDE.md §5). The static per-site key (key-auth + consumers) is gone.
   # ---------------------------------------------------------------------------
   - name: public-api
-    url: http://api:3000
+    url: http://oathkeeper:4455
     routes:
       - name: public-v1
         paths:
           - /public/v1
         strip_path: false
-        methods: [GET, HEAD, OPTIONS]
+        # No OPTIONS: only site SERVERS call this, never a browser, so there is
+        # no CORS preflight to answer.
+        methods: [GET, HEAD]
     plugins:
-      # Validates X-Tenant-Key and, on success, sets X-Consumer-Custom-ID on the
-      # upstream request. NestJS resolves the tenant from that header.
-      #
-      # Kong overwrites X-Consumer-* rather than appending, so a client sending
-      # a forged X-Consumer-Custom-ID cannot have it survive. That is verified
-      # by a test, not assumed — see api/public/forged-consumer-header.bru.
-      - name: key-auth
-        config:
-          key_names: ['X-Tenant-Key']
-          key_in_header: true
-          key_in_query: false
-          key_in_body: false
-          # Don't forward the key upstream — NestJS has no use for it and it
-          # would end up in application logs.
-          hide_credentials: true
-
-      # Scoped per consumer, so one site's traffic can't degrade the other's.
-      - name: rate-limiting
-        config:
-          minute: 300
-          hour: 10000
-          policy: local
-          limit_by: consumer
-          fault_tolerant: true
-
-      # Public handlers must never see an identity header. This route bypasses
-      # Oathkeeper entirely, so without this a client could simply send one.
-      #
-      # Removing ONLY the Kratos header is what makes this safe here. The
-      # priority warning in infrastructure/CLAUDE.md applies to removing
-      # X-Consumer-*: request-transformer (801) runs after key-auth (1250) and
-      # would delete the consumer headers key-auth just set, breaking tenant
-      # resolution. Do not add X-Consumer-* to this list.
+      # LOAD-BEARING. Oathkeeper sets X-OAuth-Client-Id from the verified
+      # token; a client-sent copy must never survive to NestJS, or any caller
+      # could claim to be any site. X-Kratos-Identity-Id too: public handlers
+      # must never see an identity. (No key-auth any more, so the old priority
+      # warning about stripping X-Consumer-* no longer applies.)
       - name: request-transformer
         config:
           remove:
             headers:
               - X-Kratos-Identity-Id
+              - X-OAuth-Client-Id
 
-      # Public reads are cacheable and identical for every reader of a tenant.
-      # This is what keeps the VPS quiet under load.
+      # Per token, so one site's traffic can't degrade the other's. A site's
+      # token rotates every 30 min, so a bucket is per site per token period.
+      - name: rate-limiting
+        config:
+          minute: 300
+          hour: 10000
+          policy: local
+          limit_by: header
+          header_name: Authorization
+          fault_tolerant: true
+
+      # Public reads are cacheable and identical for every reader of a site.
+      #
+      # Varies by Authorization so a cached body is NEVER served across sites
+      # (two sites never share a token). KNOWN TRADE-OFF: the cache answers
+      # BEFORE Oathkeeper, so a response already cached for a token keeps being
+      # served to that exact token for up to cache_ttl after it is revoked.
+      # Bounded at 60 s, and only ever that site's own public content.
       - name: proxy-cache
         config:
           response_code: [200]
@@ -79,68 +77,74 @@ services:
           content_type: ['application/json', 'application/json; charset=utf-8']
           cache_ttl: 60
           strategy: memory
-          # Vary by consumer, or tenant A would be served tenant B's cached body.
-          vary_headers: ['X-Consumer-Custom-ID']
+          vary_headers: ['Authorization']
 
   # ---------------------------------------------------------------------------
-  # Public WRITE surface — currently one endpoint: recording an article view.
+  # Public WRITE surface — one endpoint: recording an article view. Separate
+  # service so the read surface stays read-only at the gateway and writes get
+  # a far tighter limit. Scope public.views (Oathkeeper rule
+  # public-api-views-write). No proxy-cache: caching a write is meaningless.
   #
-  # A SEPARATE service, not `methods: [POST]` added to public-v1 above. Two
-  # reasons, both of which matter:
-  #
-  #   1. The public read surface stays read-only AT THE GATEWAY. Adding POST to
-  #      the /public/v1 route would allow POST to every public path, so a future
-  #      controller gaining a write handler would become internet-writable
-  #      without anyone deciding that. Here the allowed path is one literal.
-  #
-  #   2. Writes need a much tighter rate limit than reads, and plugins attach
-  #      per service. A reader legitimately fetches dozens of pages a minute;
-  #      nobody legitimately records dozens of views a minute.
-  #
-  # NO proxy-cache here — caching a write is meaningless, and the paired GET on
-  # /public/v1/views is served by the read service above where the 60s TTL is
-  # the right amount of staleness for a counter.
-  #
-  # This counter is INDICATIVE, NOT AUDITED. The endpoint is anonymous by
-  # necessity (the tenant key must never reach a browser), so rate limiting
-  # bounds abuse rather than preventing it. See the note on
-  # apps/api/src/modules/public/public-views.controller.ts.
+  # This counter is INDICATIVE, NOT AUDITED — the browser reaches it only
+  # through the site's own server route. See public-views.controller.ts.
   # ---------------------------------------------------------------------------
   - name: public-write-api
-    url: http://api:3000
+    url: http://oathkeeper:4455
     routes:
       - name: public-v1-views
         paths:
           - /public/v1/views
         strip_path: false
-        methods: [POST, OPTIONS]
+        methods: [POST]
     plugins:
-      - name: key-auth
-        config:
-          key_names: ['X-Tenant-Key']
-          key_in_header: true
-          key_in_query: false
-          key_in_body: false
-          hide_credentials: true
-
-      # Deliberately far tighter than the read route's 300/minute. A reader
-      # opening articles back to back is normal; this is one write per article
-      # per session, so a real visitor sends a handful an hour.
-      - name: rate-limiting
-        config:
-          minute: 60
-          hour: 600
-          policy: local
-          limit_by: consumer
-          fault_tolerant: true
-
-      # Same reasoning as the read route: this path bypasses Oathkeeper, so a
-      # client could otherwise simply send an identity header.
       - name: request-transformer
         config:
           remove:
             headers:
               - X-Kratos-Identity-Id
+              - X-OAuth-Client-Id
+
+      - name: rate-limiting
+        config:
+          minute: 60
+          hour: 600
+          policy: local
+          limit_by: header
+          header_name: Authorization
+          fault_tolerant: true
+
+  # ---------------------------------------------------------------------------
+  # Hydra's token endpoint — and ONLY that path. Sites POST client id + secret
+  # (client_secret_basic) here for an access token.
+  #
+  # Hydra's PUBLIC port (4444). The ADMIN port (4445) mints tokens and manages
+  # clients; it has no service here and must never get one.
+  #
+  # Tight per-IP limit: a site needs one token per ~30 min, so anything more is
+  # someone guessing secrets.
+  # ---------------------------------------------------------------------------
+  - name: hydra-token
+    url: http://hydra:4444
+    routes:
+      - name: oauth2-token
+        paths:
+          - /oauth2/token
+        strip_path: false
+        methods: [POST]
+    plugins:
+      - name: request-transformer
+        config:
+          remove:
+            headers:
+              - X-Kratos-Identity-Id
+              - X-OAuth-Client-Id
+      - name: rate-limiting
+        config:
+          minute: 30
+          hour: 300
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
 
   # ---------------------------------------------------------------------------
   # Admin surface. A SEPARATE service, not another route on public-api —
@@ -179,6 +183,7 @@ services:
           remove:
             headers:
               - X-Kratos-Identity-Id
+              - X-OAuth-Client-Id
 
       # Limited by IP, not consumer: there are no Kong consumers on this route
       # any more. `limit_by: consumer` with no consumer silently falls back to
@@ -232,21 +237,8 @@ services:
         strip_path: false
         methods: [GET, HEAD]
 
-# -----------------------------------------------------------------------------
-# One consumer per tenant. custom_id IS the tenant's UUID from the tenants
-# table — that's what makes tenancy resolvable with no extra lookup or schema
-# column. Keep these in sync with libs/database/src/seed/index.ts.
-# -----------------------------------------------------------------------------
-consumers:
-  - username: technology-site
-    custom_id: 0198f000-0000-7000-8000-000000000001
-    keyauth_credentials:
-      - key: "${TECH_TENANT_KEY}"
-
-  - username: gaming-site
-    custom_id: 0198f000-0000-7000-8000-000000000002
-    keyauth_credentials:
-      - key: "${GAMING_TENANT_KEY}"
+# No consumers (since 2026-12-17): sites authenticate with Hydra tokens, not
+# Kong keys. A site's identity is its Hydra client id → tenants.hydra_client_id.
 
 # NOTE: no `acme` plugin here — local development is plain HTTP. When this
 # reaches the VPS, add acme for the tenant custom domains and point its storage

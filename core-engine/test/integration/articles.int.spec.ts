@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { api, signIn, SEED } from './helpers/session';
+import { api, publicApi, signIn, SEED } from './helpers/session';
 
 /**
  * The article admin surface, through the real gateway.
@@ -311,12 +311,7 @@ describe('the public surface never sees a draft', () => {
     const article = await json<ArticleBody>(res);
     created.push(article.id);
 
-    const key = process.env.TECH_TENANT_KEY;
-    if (!key) return;
-
-    const pub = await api(`/public/v1/articles/${article.slug}`, {
-      headers: { 'X-Tenant-Key': key },
-    });
+    const pub = await publicApi('technology', `/articles/${article.slug}`);
     // A 200 here is a content leak, not a caching quirk.
     expect(pub.status).toBe(404);
   });

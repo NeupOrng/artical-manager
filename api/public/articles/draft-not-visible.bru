@@ -1,6 +1,21 @@
 meta { name: Refusal — draft must 404, type: http, seq: 4 }
-get { url: {{publicBase}}/articles/{{draftSlug}}, body: none, auth: none }
-headers { X-Tenant-Key: {{techTenantKey}} }
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: {{gatewayUrl}}/oauth2/token
+  refresh_token_url:
+  client_id: {{techClientId}}
+  client_secret: {{techClientSecret}}
+  scope: public.read public.views
+  credentials_placement: basic_auth_header
+  credentials_id: tech-site
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+get { url: {{publicBase}}/articles/{{draftSlug}}, body: none, auth: oauth2 }
 docs {
   Expect 404. The public surface can only ever return status = published.
   A 200 here is a content leak.

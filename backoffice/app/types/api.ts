@@ -35,7 +35,22 @@ export interface Me {
    * `kind`, not by this list.
    */
   permissions: Permission[]
+  /** Platform tier. Null for a site author. */
+  tier: PlatformTier | null
+  /** What a platform principal may do. Empty for a site author. */
+  platformPermissions: PlatformPermission[]
 }
+
+export type PlatformTier = 'super_admin' | 'admin'
+
+/**
+ * Operator-level permissions, as `/me` reports them. Same rule as `Permission`:
+ * the UI gates by these, never by tier.
+ */
+export type PlatformPermission =
+  | 'platform.operate'
+  | 'platform.manage_platform_admins'
+  | 'platform.oversee_content'
 
 export type AuthorRole = 'admin' | 'editor' | 'contributor'
 
@@ -53,6 +68,7 @@ export type Permission =
   | 'categories.read' | 'categories.manage'
   | 'media.read' | 'media.upload' | 'media.delete'
   | 'authors.read' | 'authors.invite' | 'authors.update' | 'authors.deactivate'
+  | 'settings.manage'
 
 /** Derived by the API from two timestamps; never stored. */
 export type AuthorStatus = 'active' | 'invited' | 'deactivated'
@@ -100,9 +116,94 @@ export interface PlatformTenant {
   domain: string
   nicheLabel: string
   authorCount: number
+  /** Null until site credentials have been generated. */
+  hydraClientId: string | null
+  /** Null = the site has no admin yet. */
+  admin: SiteAdminRef | null
+  publishedCount: number
+  draftCount: number
 }
 
+export interface SiteAdminRef { authorId: string, username: string | null, name: string }
+
 export interface PlatformTenantList { data: PlatformTenant[] }
+
+export interface PlatformTenantInput { name: string, domain: string, nicheLabel: string }
+export type PlatformTenantPatch = Partial<PlatformTenantInput>
+
+/** Shown ONCE. The secret cannot be read back; regenerating is the only recovery. */
+export interface SiteCredentials { clientId: string, clientSecret: string }
+
+export interface CreatedSite { tenant: PlatformTenant, credentials: SiteCredentials }
+
+/** Appoint an existing author of the site, or invite someone new as its admin. */
+export type AppointAdminInput =
+  | { authorId: string }
+  | { invite: { username: string, name: string, email: string } }
+
+export interface AppointedAdmin {
+  admin: SiteAdminRef
+  previousAdminId: string | null
+  invite?: InviteLink
+}
+
+/** `GET /admin/v1/platform/admins` */
+export interface PlatformAdmin {
+  id: string
+  username: string
+  name: string
+  email: string
+  /** Null = no tier assigned, which means no access. */
+  tier: PlatformTier | null
+  isActive: boolean
+  createdAt: string
+}
+
+export interface PlatformAdminList { data: PlatformAdmin[] }
+
+export interface InvitePlatformAdminInput {
+  username: string
+  name: string
+  email: string
+  tier: PlatformTier
+}
+
+export interface InvitedPlatformAdmin { admin: PlatformAdmin, invite: InviteLink }
+
+/** `GET/PATCH /admin/v1/site/settings` — the domain is read-only here. */
+export interface SiteSettings { name: string, nicheLabel: string, domain: string }
+export interface SiteSettingsPatch { name?: string, nicheLabel?: string }
+
+export type OversightStatusFilter = 'published' | 'draft' | 'deleted'
+
+/** `GET /admin/v1/platform/tenants/:id/articles` */
+export interface OversightArticle {
+  id: string
+  title: string
+  slug: string
+  status: ArticleStatus
+  authorId: string
+  authorName: string
+  authorUsername: string | null
+  categoryName: string | null
+  publishedAt: string | null
+  updatedAt: string
+  /** ISO 8601 UTC. Null while not soft-deleted. */
+  deletedAt: string | null
+  deleted: boolean
+}
+
+export interface OversightArticleList { data: OversightArticle[], total: number }
+
+export interface OversightArticleDetail extends OversightArticle {
+  /** TipTap block JSON, not HTML. */
+  content: unknown
+  excerpt: string | null
+  coverImage: string | null
+  categoryId: string | null
+  deletedByPlatformAdminId: string | null
+}
+
 
 export type ArticleStatus = 'draft' | 'published'
 
@@ -349,6 +450,16 @@ export type ApiErrorCode =
   | 'CATEGORY_NAME_UNSLUGGABLE'
   | 'CATEGORY_SLUG_TAKEN'
   | 'CATEGORY_ORDER_STALE'
+  | 'ADMIN_ROLE_NOT_ASSIGNABLE'
+  | 'TENANT_DOMAIN_TAKEN'
+  | 'TENANT_DOMAIN_INVALID'
+  | 'TENANT_FIELD_INVALID'
+  | 'TENANT_NOT_FOUND'
+  | 'LAST_SUPER_ADMIN'
+  | 'PLATFORM_ADMIN_SELF_MODIFICATION'
+  | 'PLATFORM_ADMIN_NOT_FOUND'
+  | 'ACCESS_UNAVAILABLE'
+  | 'CREDENTIALS_UNAVAILABLE'
 
 /**
  * The single error envelope, produced by the API's exception filter.

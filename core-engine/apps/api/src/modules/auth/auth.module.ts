@@ -1,10 +1,5 @@
 import { Module } from '@nestjs/common';
-import {
-  AUTHOR_REPOSITORY,
-  PERMISSION_CHECKER,
-  DrizzleAuthorRepository,
-  RolePermissionChecker,
-} from '@core/author';
+import { AUTHOR_REPOSITORY, DrizzleAuthorRepository } from '@core/author';
 import {
   PLATFORM_ADMIN_REPOSITORY,
   DrizzlePlatformAdminRepository,
@@ -35,14 +30,14 @@ import { PermissionGuard } from '../../common/guards/permission.guard';
       useClass: DrizzlePlatformAdminRepository,
     },
     { provide: TENANT_REPOSITORY, useClass: DrizzleTenantRepository },
-    { provide: PERMISSION_CHECKER, useClass: RolePermissionChecker },
+    // PERMISSION_CHECKER and ACCESS_DIRECTORY come from the global AccessModule
+    // (common/access.provider.ts): Keto, bound once.
     PrincipalGuard,
     PermissionGuard,
   ],
   exports: [
     PrincipalGuard,
     PermissionGuard,
-    PERMISSION_CHECKER,
     AUTHOR_REPOSITORY,
     PLATFORM_ADMIN_REPOSITORY,
   ],

@@ -1,13 +1,11 @@
 # Ory Hydra — OAuth2 / OIDC provider.
 #
-# DEPLOYED BUT NOT IN THE LOGIN PATH. Read ./README.md before wiring anything to
-# it — using Hydra for the backoffice browser login means building a login and
-# consent provider, and it buys nothing over a first-party Kratos session for a
-# single first-party admin app.
+# ISSUES SITE-TO-API TOKENS (decided 2026-12-17): one OAuth2 client per site,
+# client-credentials grant. Sites get a token at <gateway>/oauth2/token; Kong →
+# Oathkeeper introspects it on every /public/v1 call. Read ./README.md.
 #
-# What it is here for: the moment a non-browser client needs to call the admin
-# API (a CLI, a scheduled job, a third-party integration), this is already
-# running and the change is one authenticator swap in Oathkeeper.
+# Still NOT in the backoffice login path: that stays a first-party Kratos
+# session, and the login/consent URLs below stay unused.
 #
 # dsn and secrets come from the environment — Hydra uses the same override
 # naming as Kratos (DSN, SECRETS_SYSTEM, SECRETS_COOKIE). Not `${VAR}`
@@ -25,7 +23,9 @@ serve:
 
 urls:
   self:
-    issuer: http://localhost:4444/
+    # The gateway origin the sites reach Hydra through. Production overrides
+    # this with URLS_SELF_ISSUER (docker-compose.prod.yml).
+    issuer: http://localhost:8000/
   # These point at the backoffice and are UNUSED until a login/consent provider
   # is actually built there. They are recorded so the shape of the future change
   # is visible rather than rediscovered.

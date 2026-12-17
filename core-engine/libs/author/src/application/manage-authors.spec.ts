@@ -7,11 +7,12 @@ import {
   AuthorEmailInUseError,
   AuthorNotFoundError,
   AuthorUsernameTakenError,
-  LastAdminError,
+  AdminRoleNotAssignableError,
   SelfDeactivationError,
 } from '../domain/errors';
-import { FakeAuthorRepository, FakeIdentityProvider } from '../testing/fakes';
+import { FakeAccessDirectory, FakeAuthorRepository, FakeIdentityProvider } from '../testing/fakes';
 import {
+  appointSiteAdmin,
   deactivateAuthor,
   inviteAuthor,
   reactivateAuthor,
@@ -34,7 +35,6 @@ const author = (over: Partial<Author> = {}): Author => ({
   quote: null,
   telegram: null,
   contactPublic: false,
-  role: 'admin',
   avatarUrl: null,
   deactivatedAt: null,
   lastSeenAt: new Date('2026-09-20T00:00:00Z'),
@@ -43,7 +43,8 @@ const author = (over: Partial<Author> = {}): Author => ({
 
 let authors: FakeAuthorRepository;
 let identities: FakeIdentityProvider;
-let deps: { authors: FakeAuthorRepository; identities: FakeIdentityProvider };
+let access: FakeAccessDirectory;
+let deps: { authors: FakeAuthorRepository; identities: FakeIdentityProvider; access: FakeAccessDirectory };
 
 beforeEach(() => {
   authors = new FakeAuthorRepository([author()]);
@@ -52,22 +53,59 @@ beforeEach(() => {
     id: 'identity-admin', username: 'mara-okonkwo', email: 'mara@example.test',
     name: 'Mara Okonkwo', active: true, sessions: 1,
   });
-  deps = { authors, identities };
+  access = new FakeAccessDirectory();
+  access.grant(TECH, 'author-admin', 'admin');
+  deps = { authors, identities, access };
 });
 
 const invite = (over: Partial<Parameters<typeof inviteAuthor>[1]> = {}) =>
-  inviteAuthor(deps, { tenantId: TECH, username: 'Nina-Sato', name: ' Nina Sato ', email: ' NINA@example.test ', role: 'contributor', ...over });
+  inviteAuthor(deps, { tenantId: TECH, username: 'Nina-Sato', name: ' Nina Sato ', email: ' NINA@example.test ', role: 'contributor', grantedBy: 'site', ...over });
 
 describe('inviteAuthor', () => {
   it('creates a password-less login, the row, and a link — normalising as it goes', async () => {
     const { authorId, invite: link } = await invite();
 
     const created = await authors.findById(TECH, authorId);
-    expect(created).toMatchObject({ username: 'nina-sato', name: 'Nina Sato', email: 'nina@example.test', role: 'contributor' });
+    expect(created).toMatchObject({ username: 'nina-sato', name: 'Nina Sato', email: 'nina@example.test' });
+    expect(await access.roleOf(TECH, authorId)).toBe('contributor');
     // Invited, not active: nothing has authenticated as them yet.
     expect(created?.lastSeenAt).toBeNull();
     expect(identities.links).toEqual([{ identityId: created!.kratosIdentityId, expiresIn: '72h' }]);
     expect(link.link).toContain('/.ory/self-service/recovery');
+  });
+
+  it('refuses a site-granted admin invite before any identity call', async () => {
+    await expect(invite({ role: 'admin' })).rejects.toBeInstanceOf(AdminRoleNotAssignableError);
+    expect(identities.identities).toHaveLength(1);
+    expect(authors.rows).toHaveLength(1);
+    expect(access.calls).toEqual([]);
+  });
+
+  it('lets a platform operator invite an admin, replacing the current one', async () => {
+    const { authorId } = await invite({ role: 'admin', grantedBy: 'platform' });
+    expect(access.calls).toContain('appointAdmin');
+    expect(await access.roleOf(TECH, authorId)).toBe('admin');
+    expect(await access.roleOf(TECH, 'author-admin')).toBe('editor');
+  });
+
+  it('writes the role tuple before issuing the recovery link', async () => {
+    const order: string[] = [];
+    const set = access.setMemberRole.bind(access);
+    access.setMemberRole = async (...a) => { order.push('tuple'); return set(...a); };
+    const issue = identities.issueRecoveryLink.bind(identities);
+    identities.issueRecoveryLink = async (...a) => { order.push('link'); return issue(...a); };
+
+    await invite({ role: 'editor' });
+    expect(order).toEqual(['tuple', 'link']);
+  });
+
+  it('issues no link when the tuple write fails, leaving an author with no role', async () => {
+    access.failOn.setMemberRole = new Error('keto down');
+    await expect(invite()).rejects.toThrow('keto down');
+    expect(identities.links).toEqual([]);
+    const created = authors.rows.find(a => a.username === 'nina-sato');
+    expect(created).toBeDefined();
+    expect(await access.roleOf(TECH, created!.id)).toBeNull();
   });
 
   it('refuses a username this site already uses, without touching the identity service', async () => {
@@ -153,13 +191,33 @@ describe('updateAuthor', () => {
     expect(authorId).toBeTruthy();
   });
 
-  it('refuses to demote the last admin', async () => {
-    await expect(update({ role: 'editor' })).rejects.toBeInstanceOf(LastAdminError);
+  it('refuses promoting to admin', async () => {
+    const { authorId } = await invite();
+    await expect(update({ role: 'admin' }, authorId)).rejects.toBeInstanceOf(AdminRoleNotAssignableError);
+    expect(await access.roleOf(TECH, authorId)).toBe('contributor');
   });
 
-  it('allows the demotion once another admin exists', async () => {
-    authors.rows.push(author({ id: 'author-2', kratosIdentityId: 'identity-2', username: 'second-admin', email: 's@example.test' }));
-    await expect(update({ role: 'editor' })).resolves.toBeUndefined();
+  it('refuses demoting the admin', async () => {
+    await expect(update({ role: 'editor' })).rejects.toBeInstanceOf(AdminRoleNotAssignableError);
+    expect(await access.roleOf(TECH, 'author-admin')).toBe('admin');
+  });
+
+  it('allows keeping the admin an admin', async () => {
+    await expect(update({ role: 'admin', name: 'Mara O.' })).resolves.toBeUndefined();
+  });
+
+  it('moves an editor to contributor through the directory', async () => {
+    const { authorId } = await invite({ role: 'editor' });
+    await update({ role: 'contributor' }, authorId);
+    expect(await access.roleOf(TECH, authorId)).toBe('contributor');
+  });
+
+  it('lets an author with no role yet be given editor', async () => {
+    authors.rows.push(author({ id: 'norole', kratosIdentityId: 'identity-norole', username: 'no-role', email: 'n@example.test' }));
+    identities.identities.push({ id: 'identity-norole', username: 'no-role', email: 'n@example.test', name: 'N', active: true, sessions: 0 });
+    expect(await access.roleOf(TECH, 'norole')).toBeNull();
+    await update({ role: 'editor' }, 'norole');
+    expect(await access.roleOf(TECH, 'norole')).toBe('editor');
   });
 
   it('refuses editing a deactivated author, and 404s across sites', async () => {
@@ -188,13 +246,10 @@ describe('deactivateAuthor', () => {
     await expect(deactivate('author-admin')).rejects.toBeInstanceOf(SelfDeactivationError);
   });
 
-  it('refuses the last active admin', async () => {
-    authors.rows.push(author({ id: 'author-2', kratosIdentityId: 'identity-2', username: 'other-admin', email: 'o@example.test' }));
-    // Two admins: the second may go.
-    await expect(deactivate('author-2')).resolves.toBeUndefined();
-    // Now one remains, and nobody may remove them.
-    await expect(deactivateAuthor(deps, { tenantId: TECH, actorId: 'author-2', authorId: 'author-admin', now: NOW }))
-      .rejects.toBeInstanceOf(LastAdminError);
+  it('does not remove the role, so reactivation restores access unchanged', async () => {
+    const { authorId } = await invite({ role: 'editor' });
+    await deactivate(authorId);
+    expect(await access.roleOf(TECH, authorId)).toBe('editor');
   });
 
   it('keeps the flag when the identity service fails, and a retry finishes the job', async () => {
@@ -225,5 +280,23 @@ describe('reactivateAuthor', () => {
     expect(identities.identities.find(i => i.username === 'nina-sato')?.active).toBe(true);
     // Sessions are NOT restored — they sign in again.
     expect(identities.identities.find(i => i.username === 'nina-sato')?.sessions).toBe(0);
+  });
+});
+
+describe('appointSiteAdmin', () => {
+  it('appoints, demoting the previous admin, and reports them', async () => {
+    const { authorId } = await invite({ role: 'editor' });
+    expect(await appointSiteAdmin(deps, { tenantId: TECH, authorId })).toEqual({ previousAdminId: 'author-admin' });
+    expect(await access.roleOf(TECH, authorId)).toBe('admin');
+    expect(await access.roleOf(TECH, 'author-admin')).toBe('editor');
+  });
+
+  it('rejects a deactivated author, an unknown one, and one from another site', async () => {
+    const { authorId } = await invite();
+    await authors.setDeactivated(TECH, authorId, NOW);
+    await expect(appointSiteAdmin(deps, { tenantId: TECH, authorId })).rejects.toBeInstanceOf(AuthorDeactivatedError);
+    await expect(appointSiteAdmin(deps, { tenantId: TECH, authorId: 'nope' })).rejects.toBeInstanceOf(AuthorNotFoundError);
+    await expect(appointSiteAdmin(deps, { tenantId: GAMING, authorId })).rejects.toBeInstanceOf(AuthorNotFoundError);
+    expect(await access.roleOf(TECH, authorId)).toBe('contributor');
   });
 });

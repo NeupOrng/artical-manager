@@ -35,12 +35,9 @@ later is additive: a new row, a domain, a site project, and authors.
   Graph tags so a *manually* shared link looks right. The DB reserves
   `fb_page_id`, `fb_page_access_token`, `hook_text`, `fb_post_id`, `fb_comment_id`
   so enabling this later is additive.
-- **Hydra in the login path, and Keto as the permission authority.** Revised
-  2026-08-08: both services are configured, but neither is in the request
-  path. Revised 2026-12-16: they are **not started by default** (compose
-  profile `ory-extra`) to fit the 2 GB production VPS. The backoffice logs in with a first-party Kratos session;
-  `RoleGuard` in NestJS reads `authors.role`. Enabling either is a config change,
-  not a rebuild — see §5 and `infrastructure/ory/{hydra,keto}/README.md`.
+- **Hydra in the backoffice login path.** The backoffice logs in with a
+  first-party Kratos session. (Hydra *is* used since 2026-12-17 — for
+  site-to-API tokens only; Keto is the permission authority. See §5.)
 - **Scheduled auto-publish.** Removed by decision: publishing is immediate, so
   there is no queue, no timer, and no future-dated article state. Re-adding it
   later is additive (a status value, a timestamp column, and a polled sweep).
@@ -130,8 +127,17 @@ browser → /backoffice (Nuxt/Nitro proxy) → Kong → Oathkeeper → NestJS AP
 3. Kong terminates TLS, routes, rate limits. Oathkeeper's `cookie_session`
    authenticator validates the session against Kratos and injects
    `X-Kratos-Identity-Id`. Invalid sessions never reach NestJS.
-4. NestJS reads that one header, resolves the `Author` record → `tenant_id` +
-   `role`, and scopes every query by it.
+4. NestJS reads that one header, resolves the `Author` record → `tenant_id`,
+   reads the author's role from **Keto**, and scopes every query by the
+   tenant. Each protected action is one Keto permission check.
+
+Tenant **websites** authenticate separately (decided 2026-12-17): each site's
+server holds one **Hydra** OAuth2 client (client-credentials), gets a token at
+`<gateway>/oauth2/token`, and calls `/public/v1` with it. Kong → Oathkeeper
+introspects the token against Hydra and sets `X-OAuth-Client-Id`; NestJS maps
+that to the tenant through `tenants.hydra_client_id`. Kong OSS cannot introspect
+by itself (that plugin is Enterprise), which is why Oathkeeper sits in front.
+The tenant id is never in the token. See `core-engine/docs/auth-request-flow.md`.
 
 ### Hard rules
 
@@ -165,23 +171,34 @@ browser → /backoffice (Nuxt/Nitro proxy) → Kong → Oathkeeper → NestJS AP
   the Author on the fly would silently grant access to whichever tenant was
   guessed. The first platform admin is created through the Kratos admin API by
   `task db:seed:admin`.
-- Public tenant site routes are unauthenticated and hit a separate public read API.
+- Public tenant site pages are unauthenticated for readers; the site's
+  *server* authenticates to the separate public read API with its Hydra token.
+  The client secret must never reach a browser.
+- **Strip `X-OAuth-Client-Id` at the edge too**, on every route — the same
+  impersonation hole as the Kratos header, for sites instead of people.
+- **Keto is the authority for roles and permissions; fail closed.** No role in
+  Keto → 403, never a default. Keto unreachable → 503, never an allow.
 
-Why Hydra and Keto are configured but not used — revised 2026-08-08, 2026-12-16:
+### Keto and Hydra in the request path — reversed 2026-12-17
 
-Hydra earns its place with third-party OAuth clients or several independent apps;
-we have one admin. Using it for a browser login would mean building a
-login-and-consent provider, and Kratos would still be doing the actual
-authentication inside it. Keto earns its place when permissions become
-*relational*; ours are a `tenant_id` match plus three ranked roles, which is a
-comparison against a row already loaded. Making Keto authoritative today would add
-a network hop to every request and create two sources of truth for one fact.
+Earlier decisions (2026-08-08, 2026-12-16) kept both out of the request path.
+Reversed by the multi-tenant onboarding work, at the user's direction:
 
-Both stay configured (compose profile `ory-extra`, databases created by
-`db-init`) so the eventual switch is config rather than infrastructure.
-`oauth2_introspection` is already written in `oathkeeper.yml` at
-`enabled: false`. **NestJS does not change either way** — it reads one header and
-resolves the principal from the database. Protect that property.
+- **Permissions became relational**: one admin per site, platform operators in
+  two tiers (`super_admin` ⊃ platform `admin`), and operator powers that reach a
+  site through its `platform` relation. That is what Keto is for. The model is
+  `infrastructure/ory/keto/namespaces.keto.ts`; roles and tiers live **only**
+  there (`authors.role` is deprecated, dropped next release after
+  `task keto:backfill` runs in production). The cost accepted: one Keto check
+  per protected request, and Keto becomes a hard dependency of the admin API.
+- **Sites became separately-authenticated machine clients** with a
+  regenerable secret each — that is OAuth2 client-credentials, i.e. Hydra. It
+  replaced the static per-site Kong key.
+- Both run by default (the `ory-extra` compose profile is gone); their memory
+  on the 2 GB VPS must be measured before the next production deploy.
+
+**NestJS still reads one identity header per surface and never verifies a
+token itself.** Protect that property.
 
 ### Platform admins — decided 2026-08-08
 
@@ -198,9 +215,18 @@ than an error. `Principal` is a discriminated union for the same reason: reading
 A platform admin therefore has no access to any tenant's **content**. That is not
 a gap to fill later with an `if` — it is the isolation rule in §1 holding.
 
+**Revised 2026-12-17 — two tiers, and super admins oversee content.** Every
+super admin is also a platform admin; not every platform admin is a super admin.
+Both tiers create sites, edit any site's settings (domain included), appoint a
+site's one admin, and regenerate its API secret. Only a **super admin** may:
+read any site's articles and dashboard (read-only), **force an article back to
+draft**, **soft-delete** an article, and manage platform admins. Still never
+through an `if` on a tenant-scoped route: oversight is its own surface,
+`/admin/v1/platform/tenants/:tenantId/...`, checked by Keto against that site.
+
 **Revised 2026-11-10 — they may onboard authors into any site.** One
 cross-tenant action, on its own surface (`/admin/v1/platform/...`, guarded by
-`@PlatformAdminOnly`), because a new site's first admin has to come from
+now `@RequirePlatformPermission`), because a new site's first admin has to come from
 somewhere and a CLI task is a poor answer for a product. It does not weaken the
 rule above: the operator sees *people*, never articles, and the site-admin
 endpoint keeps taking its tenant from the session. A separate controller rather
@@ -247,6 +273,12 @@ Media
   `og:image`.
 - **Every query touching Author / Article / Category / Media filters by
   `tenant_id`.** This is the actual isolation mechanism; the UI is not a control.
+- **And Postgres enforces it too** (Row-Level Security, decided 2026-12-17): the
+  API and worker connect as `app_tenant` (no `BYPASSRLS`), every tenant-scoped
+  query runs inside `withTenant()`, and a forgotten predicate returns nothing
+  instead of another site's rows. Details: `core-engine/docs/tenant-isolation.md`.
+- `Article` also has `deleted_at`, `deleted_by_platform_admin_id` (super-admin
+  soft delete); `Tenant` has `hydra_client_id`. Full contract: `data-model.md`.
 
 See `core-engine/docs/article-status-lifecycle.md` for the status state machine.
 
@@ -335,8 +367,21 @@ Do not implement these without asking.
      yet. Analysis is decided — Umami, see below.
    - An `is_sponsored` flag on Article (disclosure is a field, not a taxonomy row)
 3. Whether the two sites' homepages diverge enough to justify separate layouts.
+4. **A platform activity log** (who did what, across sites). Super admins'
+   "activity" view is the existing per-site dashboard for now (decided
+   2026-12-17); an audit log is a separate design.
+5. **Restoring a soft-deleted article** from the UI, and zero-downtime secret
+   rotation for a site (two overlapping secrets). Both deliberately out of the
+   2026-12-17 change.
 
 ### Decided, previously open
+
+- **Multi-tenant onboarding — decided and built 2026-12-17.** Platform
+  operators create sites (each gets a Hydra client id + secret, shown once),
+  edit them, appoint each site's single admin, and regenerate its secret; the
+  site admin onboards authors (never another admin) and edits the site's name
+  and niche label. Keto holds every role; Postgres RLS backs tenant isolation.
+  Full plan: `docs/proposals/multi-tenant-onboarding.md`.
 
 - **Authors management + a Keto-ready permission layer — decided 2026-09-14,
   built 2026-11-10.** Site admins invite authors by a one-time sign-up link shown to
@@ -400,7 +445,7 @@ Workflows in `.claude/skills/`, available to Claude Code in this repo.
 
 | Skill | Covers |
 |---|---|
-| `fullstack-feature` | The end-to-end workflow for any non-trivial change: read design *and* real code state → compare against decisions → ask about gaps → propose → implement → test → verify → update docs. Carries NestJS and Nuxt craft detail in `references/`. |
+| `fullstack-feature` | The end-to-end workflow for any non-trivial change: read design *and* real code state → compare against decisions → ask about gaps → propose → break down and brief coders → test → verify → review → update docs. Carries NestJS and Nuxt craft detail, debugging, review and task-brief guidance in `references/`. |
 | `frontend-design` | UI work across the two sites and the admin. Delegates design craft to [impeccable](https://impeccable.style/); enforces the constraints impeccable can't know — the two sites must look unrelated, no render-blocking calls on ISR paths, cover image doubles as `og:image`, admin is a tool not a publication. |
 | `add-bounded-context` | Taking one of the empty `libs/` contexts to wired-and-building |
 | `add-api-endpoint` | Public/admin surface split, transition verbs, error mapping, Bruno |
@@ -410,6 +455,17 @@ Workflows in `.claude/skills/`, available to Claude Code in this repo.
 They deliberately **point at the docs above rather than restating them** — the
 `CLAUDE.md` files hold decisions, `core-engine/docs/` holds rules, and the skills
 hold procedure and craft. Keeping that split is what stops the three drifting.
+
+### Director and coder — decided 2026-12-15
+
+Non-trivial work runs as director → coder. The main session is the **director**:
+it plans with the user, splits approved work into tasks, and writes a detailed
+brief for each. It also checks every result and owns the stack, review and docs.
+The `coder` agent (`.claude/agents/coder.md`, Sonnet) implements one brief at a
+time: only the files the brief lists, with unit tests, and no design decisions.
+It never runs Docker, migrations or git history commands. Run the main session on
+Opus. The model picker sets that, and the skill cannot. The procedure is in
+`fullstack-feature` Step 5 and `references/task-brief.md`.
 
 ### Vendored impeccable — decided 2026-08-09
 

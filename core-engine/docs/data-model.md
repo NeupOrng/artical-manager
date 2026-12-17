@@ -24,7 +24,8 @@ Adjacent docs, so you know when to leave:
                             │  platform_admins │   NOT tenant-scoped.
                             │  (operators)     │   No FK to anything.
                             └──────────────────┘
-                                     ╌╌╌ no relation, on purpose (§ Two kinds of principal)
+                                     ╌╌╌ no relation to authors, on purpose (§ Two kinds of principal)
+                                     ◄── articles.deleted_by_platform_admin_id (RESTRICT)
 
   ┌─────────┐
   │ tenants │  the root. The ONLY table without tenant_id — it is the tenant.
@@ -53,6 +54,9 @@ Adjacent docs, so you know when to leave:
                  ▲        ▲
                  │        └── category_id  (nullable, SET NULL)
                  └─────────── author_id    (required, RESTRICT)
+
+  Outside Postgres: roles and operator tiers → Ory Keto; each site's API
+  client → Ory Hydra (tenants.hydra_client_id names it).
 ```
 
 ---
@@ -83,9 +87,16 @@ thing that makes tenant scoping mechanical. Make it nullable and a null reaches 
 an empty list** instead of an error. That reads as "no articles yet" and is very
 hard to spot.
 
-The consequence is intended: a platform admin has **no access to any tenant's
-content at all**. There is no tenant id to pass to a tenant-scoped repository.
-Reaching in would need a deliberate new code path, not an `if` in a guard.
+The consequence is intended: a platform admin has no tenant id to pass to a
+tenant-scoped repository. Content oversight (revised 2026-12-17) is therefore a
+deliberate, separate code path: **super admins only**, through
+`ArticleOversightRepository`, with the site named in the route and every query
+still run under that site's RLS scope.
+
+**Roles and tiers are not in Postgres** (since 2026-12-17). An author's role
+(`admin`/`editor`/`contributor`) and an operator's tier (`super_admin`/`admin`)
+are Ory Keto relation tuples; see `infrastructure/ory/keto/namespaces.keto.ts`.
+`authors.role` survives only until the next release, for the backfill.
 
 Both tables hold a `kratos_identity_id`, each unique within its own table. One
 identity should exist in exactly one of them, but the database cannot express a
@@ -107,6 +118,16 @@ because a hostname genuinely is global.
 unprovisioned at once, while two tenants can never share one website and merge
 their readership.
 
+`hydra_client_id` (2026-12-17) is the site's OAuth2 client in Hydra; the site's
+server authenticates to `/public/v1` with it. Unique, nullable only between
+creating the row and the client. The **secret is not stored anywhere here** —
+Hydra keeps its hash. `resolve_tenant_by_client(text)` (`SECURITY DEFINER`)
+maps a client id to the tenant before any RLS scope exists.
+
+`app_tenant` may `INSERT` a tenant and `UPDATE` `name`, `domain`,
+`niche_label`, `hydra_client_id` — only within that tenant's own RLS scope, so a
+write can never touch another site's row.
+
 `fb_page_id` / `fb_page_access_token` are reserved for Phase 2 and unused. Leave
 them; they exist so enabling Facebook automation is additive rather than a
 migration against live data.
@@ -116,6 +137,10 @@ migration against live data.
 The operators who create tenants. **No `tenant_id`, no `role`, and no foreign key
 to anything** — see [Two kinds of principal](#two-kinds-of-principal) for why this
 is a separate table rather than a role on `authors`.
+
+The **tier** (`super_admin` / `admin`) lives in Keto, not here. Super admins
+manage this table from the backoffice; `app_tenant` may insert and update
+`name`, `email`, `is_active` (migration 0018).
 
 `username` is globally unique here (there is no tenant to scope it by), unlike
 `authors.username` which is unique per tenant.
@@ -138,6 +163,7 @@ not a credential.
 | Column | Note |
 |---|---|
 | `username` | **Still nullable** — see [Known gaps](#known-gaps) |
+| `role` | **DEPRECATED, nullable, unread** (2026-12-17). Keto holds roles; this column feeds only `task keto:backfill` and is dropped next release |
 | `contact_public` | Gates `email` + `telegram` publicly. Defaults **false** |
 | `telegram` | Free text by decision — may be a handle *or* a phone number, so nothing may build a `t.me` link from it |
 | `deactivated_at` | Timestamp, not a boolean: "when did they lose access" is the question asked afterwards |
@@ -190,7 +216,14 @@ a check constraint that would block drafts from ever being saved.
 
 `slug` is unique **per tenant**. Both sites may publish `/best-laptops-2026`; a
 global unique here would be a correctness bug, letting one tenant's publishing
-block another's.
+block another's. The index is **partial** (`WHERE deleted_at IS NULL`), so a
+soft-deleted article frees its slug.
+
+`deleted_at` + `deleted_by_platform_admin_id` (→ `platform_admins`, RESTRICT)
+record a **super admin's soft delete** (2026-12-17). A check constraint keeps
+them set together. A deleted article is excluded from every query except the
+oversight surface, and is forced to `draft` when deleted. There is no restore in
+the app yet. The site team's own delete (drafts) remains a hard delete.
 
 `content` is TipTap block JSON, not HTML — the sites render from the JSON.
 
@@ -243,6 +276,7 @@ saved an aggregate or quietly bypassed it.
 | `article_view_counts.tenant_id` | `tenants` | CASCADE | |
 | `category_slug_redirects.tenant_id` | `tenants` | CASCADE | |
 | `articles.author_id` | `authors` | **RESTRICT** | The byline is history; deactivate instead |
+| `articles.deleted_by_platform_admin_id` | `platform_admins` | **RESTRICT** | Who removed content is a record worth keeping |
 | `articles.category_id` | `categories` | SET NULL | An article may be unfiled |
 | `authors.avatar_media_id` | `media` | SET NULL | Removing an image must not remove the person |
 | `article_views.article_id` | `articles` | CASCADE | |
@@ -274,6 +308,15 @@ reasons:
 | `categories` | `deleted_at` | Articles already filed keep their section label on pages that are published and cached |
 | `media` | `deleted_at` | Objects outlive rows; a reaper handles orphans deliberately |
 | `authors` | `deactivated_at` | Articles reference the row and the byline is history |
+
+**Row-Level Security on every tenant table** (migration
+`0014_row_level_security`). Each table with a `tenant_id` has RLS enabled and
+forced, plus a `tenant_isolation` policy on `app_current_tenant_id()`.
+`tenants` is visible to a tenant only as its own row. A new tenant table needs
+its grant, `ENABLE` + `FORCE`, and the policy in the same migration. The
+integration schema-guard test enforces it. Database functions:
+`app_current_tenant_id()` and `resolve_author_by_identity(uuid)`
+(`SECURITY DEFINER`). Rules: `tenant-isolation.md` § Row-Level Security.
 
 **Timestamps are `timestamptz`, always UTC.** Never `timestamp` without a zone.
 

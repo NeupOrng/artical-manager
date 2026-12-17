@@ -1,0 +1,7 @@
+meta { name: Reactivate an operator, type: http, seq: 5 }
+post { url: {{adminBase}}/platform/admins/{{platformAdminId}}/reactivate, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission platform.manage_platform_admins: tier super_admin only. 204.
+  They sign in again; sessions are not restored.
+}

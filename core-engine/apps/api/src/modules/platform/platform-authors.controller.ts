@@ -20,10 +20,13 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  ACCESS_DIRECTORY,
   AUTHOR_REPOSITORY,
   IDENTITY_PROVIDER,
   inviteAuthor,
+  type AccessDirectory,
   type AuthorRepository,
+  type AuthorRole,
   type AuthorWithUsage,
   type IdentityProvider,
 } from '@core/author';
@@ -31,10 +34,9 @@ import { TENANT_REPOSITORY, type TenantRepository } from '@core/tenant';
 import { asTenantId, type TenantId } from '@core/shared';
 import { PrincipalGuard } from '../../common/guards/principal.guard';
 import { PermissionGuard } from '../../common/guards/permission.guard';
-import { PlatformAdminOnly } from '../../common/decorators/permissions.decorator';
+import { RequirePlatformPermission } from '../../common/decorators/permissions.decorator';
 import { AuthorDto, AuthorListDto, InviteAuthorDto, InvitedAuthorDto } from
   '../authors/dto/author.dto';
-import { PlatformTenantListDto } from './dto/platform-tenant.dto';
 
 /**
  * The operator's surface for onboarding authors into ANY site.
@@ -54,7 +56,7 @@ import { PlatformTenantListDto } from './dto/platform-tenant.dto';
  *   /admin/v1/authors            tenant from the session, body cannot override
  *   /admin/v1/platform/...       tenant named in the PATH, platform admins only
  *
- * An author principal cannot reach this controller at all — `@PlatformAdminOnly`
+ * An author principal cannot reach this controller at all — `@RequirePlatformPermission`
  * refuses them before any handler runs — so "tenancy is never chosen in the UI"
  * still holds everywhere a tenant author can go. Choosing a site is the whole
  * job here, and the operator is cross-tenant by definition (root CLAUDE.md §5).
@@ -71,35 +73,16 @@ import { PlatformTenantListDto } from './dto/platform-tenant.dto';
 @ApiTags('platform/authors')
 @Controller('admin/v1/platform')
 @UseGuards(PrincipalGuard, PermissionGuard)
-@PlatformAdminOnly()
+// Any operator tier (Platform#operate — super admins included, via the Keto
+// model). Authors are refused before any handler runs.
+@RequirePlatformPermission('platform.operate')
 export class PlatformAuthorsController {
   constructor(
     @Inject(AUTHOR_REPOSITORY) private readonly authors: AuthorRepository,
     @Inject(IDENTITY_PROVIDER) private readonly identities: IdentityProvider,
     @Inject(TENANT_REPOSITORY) private readonly tenants: TenantRepository,
+    @Inject(ACCESS_DIRECTORY) private readonly access: AccessDirectory,
   ) {}
-
-  @Get('tenants')
-  @ApiOperation({
-    summary: 'Every site, for choosing one',
-    description:
-      'The operator picks a site before acting on it. Deliberately unscoped — '
-      + 'the one read that is legitimate because the caller has no tenant of '
-      + 'their own and selecting one is the point.',
-  })
-  @ApiOkResponse({ type: PlatformTenantListDto })
-  async tenants_(): Promise<PlatformTenantListDto> {
-    const rows = await this.tenants.listAllWithStats();
-    return {
-      data: rows.map(t => ({
-        id: t.id,
-        name: t.name,
-        domain: t.domain,
-        nicheLabel: t.nicheLabel,
-        authorCount: t.authorCount,
-      })),
-    };
-  }
 
   @Get('tenants/:tenantId/authors')
   @ApiOperation({
@@ -115,8 +98,11 @@ export class PlatformAuthorsController {
     @Param('tenantId', ParseUUIDPipe) tenantIdParam: string,
   ): Promise<AuthorListDto> {
     const tenantId = await this.requireTenant(tenantIdParam);
-    const rows = await this.authors.listForAdmin(tenantId);
-    return { data: rows.map(toDto) };
+    const [rows, roles] = await Promise.all([
+      this.authors.listForAdmin(tenantId),
+      this.access.rolesFor(tenantId),
+    ]);
+    return { data: rows.map(a => toDto(a, roles.get(a.id) ?? null)) };
   }
 
   @Post('tenants/:tenantId/authors')
@@ -140,7 +126,7 @@ export class PlatformAuthorsController {
     const tenantId = await this.requireTenant(tenantIdParam);
 
     const { authorId, invite } = await inviteAuthor(
-      { authors: this.authors, identities: this.identities },
+      { authors: this.authors, identities: this.identities, access: this.access },
       {
         // From the PATH, which is the one legitimate case: the operator has no
         // tenant of their own, and picking the site is the point of the call.
@@ -149,6 +135,9 @@ export class PlatformAuthorsController {
         name: dto.name,
         email: dto.email,
         role: dto.role,
+        // Operators may grant `admin`: inviting a site's admin appoints them,
+        // and any previous admin becomes an editor (one admin per site).
+        grantedBy: 'platform',
       },
     );
 
@@ -157,7 +146,7 @@ export class PlatformAuthorsController {
     if (!row) throw new NotFoundException();
 
     return {
-      author: toDto(row),
+      author: toDto(row, await this.access.roleOf(tenantId, authorId)),
       invite: { link: invite.link, expiresAt: invite.expiresAt.toISOString() },
     };
   }
@@ -176,13 +165,13 @@ export class PlatformAuthorsController {
 }
 
 /** Same projection the site-admin controller uses; never exposes kratosIdentityId. */
-function toDto(author: AuthorWithUsage): AuthorDto {
+function toDto(author: AuthorWithUsage, role: AuthorRole | null): AuthorDto {
   return {
     id: author.id,
     username: author.username,
     name: author.name,
     email: author.email,
-    role: author.role,
+    role,
     status: author.status,
     lastSeenAt: author.lastSeenAt?.toISOString() ?? null,
     deactivatedAt: author.deactivatedAt?.toISOString() ?? null,

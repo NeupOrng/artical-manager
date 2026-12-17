@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { Permission } from '@core/author';
+import type { Permission, PlatformPermission } from '@core/author';
 
 /**
  * What the backoffice learns about the current principal.
@@ -66,4 +66,20 @@ export class MeDto {
     example: ['dashboard.read', 'articles.read', 'articles.write'],
   })
   permissions!: Permission[];
+
+  @ApiPropertyOptional({
+    enum: ['super_admin', 'admin'],
+    nullable: true,
+    description: 'Operator tier, from Keto. Null for tenant authors.',
+  })
+  tier!: 'super_admin' | 'admin' | null;
+
+  @ApiProperty({
+    type: [String],
+    description:
+      'Platform permissions, e.g. "platform.operate", "platform.oversee_content". '
+      + 'EMPTY for tenant authors. Same rule: the UI branches on these, not on tier.',
+    example: ['platform.operate'],
+  })
+  platformPermissions!: PlatformPermission[];
 }

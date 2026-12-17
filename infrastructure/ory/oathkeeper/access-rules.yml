@@ -1,8 +1,11 @@
 # Oathkeeper access rules.
 #
-# Only the admin surface passes through Oathkeeper. Public reads (/public/v1/*)
-# are handled by Kong alone and have no rule here on purpose — those handlers must
-# never see X-Kratos-Identity-Id at all.
+# Two surfaces pass through Oathkeeper (since 2026-12-17):
+#   /admin/v1/*   Kratos session (cookie)  → X-Kratos-Identity-Id
+#   /public/v1/*  Hydra access token        → X-OAuth-Client-Id
+# Each rule sets ONLY its own header (oathkeeper.yml explains why the global
+# header mutator config is empty). Kong strips both headers from every inbound
+# request first.
 #
 # The `url` field matches what Oathkeeper receives from Kong, which is the
 # original path against Oathkeeper's own host:port. The scheme is `https?`
@@ -26,10 +29,13 @@
   authenticators:
     - handler: cookie_session
   authorizer:
-    # NestJS decides what an authenticated principal may do. See oathkeeper.yml.
+    # NestJS decides what an authenticated principal may do — by asking Keto.
     handler: allow
   mutators:
     - handler: header
+      config:
+        headers:
+          X-Kratos-Identity-Id: "{{ print .Subject }}"
   upstream:
     url: http://api:3000
 
@@ -52,5 +58,54 @@
     handler: allow
   mutators:
     - handler: noop
+  upstream:
+    url: http://api:3000
+
+# -----------------------------------------------------------------------------
+# Public read API (decided 2026-12-17). GET/HEAD on every /public/v1 path,
+# the views counter included. The caller is a SITE's server, holding a
+# Hydra client-credentials token with scope `public.read`. The subject of such
+# a token is the client id; NestJS resolves the tenant from it
+# (TenantContextGuard → resolve_tenant_by_client). No tenant id in the token.
+# -----------------------------------------------------------------------------
+- id: public-api-read
+  match:
+    url: "<https?>://<[^/]+>/public/v1/<.*>"
+    methods:
+      - GET
+      - HEAD
+  authenticators:
+    - handler: oauth2_introspection
+      config:
+        required_scope: ['public.read']
+  authorizer:
+    handler: allow
+  mutators:
+    - handler: header
+      config:
+        headers:
+          X-OAuth-Client-Id: "{{ print .Subject }}"
+  upstream:
+    url: http://api:3000
+
+# Recording a view: the one public write, its own scope. Disjoint from the
+# read rule by METHOD — Go regexp has no lookahead, and a URL matched by two
+# rules is an error in Oathkeeper, so the split is on method, not path.
+- id: public-api-views-write
+  match:
+    url: "<https?>://<[^/]+>/public/v1/views"
+    methods:
+      - POST
+  authenticators:
+    - handler: oauth2_introspection
+      config:
+        required_scope: ['public.views']
+  authorizer:
+    handler: allow
+  mutators:
+    - handler: header
+      config:
+        headers:
+          X-OAuth-Client-Id: "{{ print .Subject }}"
   upstream:
     url: http://api:3000

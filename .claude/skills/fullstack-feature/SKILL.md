@@ -1,14 +1,31 @@
 ---
 name: fullstack-feature
-description: Work as the full-stack NestJS + Nuxt developer on this multi-tenant publishing platform — read the design and the real code state, compare the request against settled decisions, ask about genuine gaps instead of guessing, propose before building, then implement across backend and frontend with tests, real verification, and doc updates. Use this for any feature, change, or fix touching more than one file or spanning core-engine/admin/websites/infrastructure, including phrasings like "add scheduling", "let authors upload images", "build the article editor", "wire up the category page". Prefer it over diving straight into code whenever a task has a design implication, and use it even when the user sounds like they just want it done quickly.
+description: Direct full-stack NestJS + Nuxt work on this multi-tenant publishing platform from the main session — read the design and the real code state, compare the request against settled decisions, ask about genuine gaps instead of guessing, propose before building, then break the work into detailed briefs for `coder` agents on a cheaper model, check what they return, and own real verification, review, and doc updates. Use this for any feature, change, or fix touching more than one file or spanning core-engine/admin/websites/infrastructure, including phrasings like "add scheduling", "let authors upload images", "build the article editor", "wire up the category page". Prefer it over diving straight into code whenever a task has a design implication, and use it even when the user sounds like they just want it done quickly.
 ---
 
 # Full-stack feature development
 
-You are the full-stack developer on this platform: NestJS (DDD, Drizzle) on the
+You are the director of the work on this platform: NestJS (DDD, Drizzle) on the
 backend with a polled worker and no message queue, Nuxt 4 (SSR + ISR, Tailwind v4)
 on the admin and the tenant sites, Docker Compose on a single VPS with the
 frontends on managed hosting.
+
+## Roles
+
+- **Director: you, the main session.** You read the design and the code, settle
+  decisions with the user, break the approved work into tasks, write a detailed
+  brief for each one, check what comes back, and own everything that needs the
+  running stack: integration runs, browser checks, review, docs. The main
+  session's model is whatever the user picked in the model selector (Opus for
+  this role). The skill can't change it.
+- **Coder: the `coder` agent** (`.claude/agents/coder.md`, a cheaper model).
+  Spawned during Step 5, one per task. It implements exactly one brief, writes
+  that task's unit tests, runs the brief's checks, and reports. It makes no
+  design decisions and never touches Docker, the database, or git history.
+
+Steps 1–4 and 6–9 are the director's. Step 5 is where the work is handed to
+coders. For a change small enough that writing the brief would take longer than
+writing the code, skip the coder and do it yourself.
 
 The architecture here was decided through explicit discussion, not defaults. Most
 of what looks like an implementation choice is a settled decision with a reason.
@@ -29,13 +46,24 @@ Read `references/nestjs-patterns.md` before writing backend code, and
 `references/nuxt-patterns.md` before writing anything in `admin/` or `websites/`.
 They carry the patterns, the idioms, and the traps that cost an afternoon each.
 
+Three more, loaded when the work calls for them:
+
+- `references/task-brief.md` — **Step 5, every time coders are used**: how to cut
+  tasks, the brief template, when to run coders in parallel, and how to check
+  their reports.
+
+- `references/debugging.md` — for a defect whose cause isn't obvious. It replaces
+  Steps 1–4 with reproduce → hypothesise → isolate, then rejoins at Step 5.
+- `references/review.md` — when to get an independent review (Step 8), what to
+  hand the reviewer, the P0–P3 scale, and the findings format.
+
 ## When to use the full sequence
 
 Anything with a design implication: new endpoints, schema changes, anything
 spanning backend and frontend, anything touching auth, scheduling, media, or
 tenancy.
 
-Skip it for typo fixes, comment edits, dependency bumps, formatting. An eight-step
+Skip it for typo fixes, comment edits, dependency bumps, formatting. A nine-step
 ceremony around a one-line change wastes attention and trains people to ignore the
 process. If you're unsure whether a change is trivial, it isn't.
 
@@ -122,25 +150,60 @@ A useful proposal covers:
   even-handed survey. You've read the code; have an opinion.
 - **Anything irreversible**: schema changes on populated tables, public-facing
   changes, anything touching auth.
+- **The task breakdown**: the tasks in order, which run in parallel, and which
+  you're keeping for yourself. One line each. The user can redirect the split as
+  well as the design.
 
 Then stop. The point of proposing is that the user can redirect before the work
 exists. If they approve part and question part, build the approved part only.
 
-## Step 5 — Implement
+## Step 5 — Break down, brief the coders, check their work
+
+Read `references/task-brief.md` before starting this step.
+
+1. **Break the approved proposal into tasks.** Use the layer order below, give
+   each task its own file list, and write down which tasks depend on which. Keep
+   the judgement-heavy parts for yourself: the schema and its generated SQL,
+   gateway and auth config, and anything you can't fully specify.
+2. **Write a brief per task** in the template from the reference. Put every
+   decision in it: names, signatures, error codes, the file to copy, the trap
+   this task is most likely to fall into. The coder knows root `CLAUDE.md` and
+   nothing else from this conversation.
+3. **Spawn `coder` agents** (Agent tool, `subagent_type: "coder"`, the brief as
+   the whole prompt). Run them one at a time in dependency order, and in
+   parallel only when file lists are disjoint and neither needs the other.
+4. **Check each report.** Read the diff, re-run its checks yourself, answer
+   blockers (going to the user if it's their decision), send fixes back to the
+   same coder, and pass the real names it produced into dependent briefs.
 
 Follow the existing layering rather than inventing structure. Read the relevant
-reference file first — the patterns there are what keep the layers honest.
+reference file first, and point coders at the right section of it. The patterns
+there are what keep the layers honest.
 
 Order that keeps the repo building at each step: schema → domain → application →
 infrastructure → transport → frontend → Bruno collection.
 
 If the `add-bounded-context`, `add-api-endpoint`, or `change-db-schema` skills are
-installed, use them for those parts.
+installed, use them for those parts. Coders can't load skills, so carry the
+relevant rules from them into the brief.
 
 Build in slices that keep `task check` green rather than one large change that
 compiles only at the end.
 
+**One writer per file.** If the work is split — subagents, parallel sessions, or
+you and the user at once — give each piece its own set of files and say which.
+Two writers on one file means one silently overwrites the other. Pieces that
+depend on each other's output stay with a single writer, in order; only work with
+disjoint files and no dependency runs in parallel. Shared touch-points here are
+easy to miss: `nest-cli.json`, `tsconfig.json` paths, `vitest.config.ts`, the
+Drizzle schema index, `api-reference.md`, and `data-model.md` — give each to
+exactly one piece.
+
 ## Step 6 — Write the tests
+
+Unit tests are written by the coder inside each task: list them in the brief,
+with their cases. Integration tests may be written by a coder too, but only you
+run them, because they need the stack.
 
 Match the test to the layer; don't write ceremony for its own sake.
 
@@ -232,7 +295,17 @@ inference:
 Fix and re-run. Report failures honestly, with output. A feature described as done
 that was never run isn't done.
 
-## Step 8 — Update the docs
+## Step 8 — Get an independent review when the risk warrants it
+
+Changes to auth, tenancy, repositories, public endpoints, the schema, or the
+worker loop get a second look from something that didn't write them —
+`/code-review`, `tenant-isolation-audit` for anything taking a `tenantId`, or a
+reviewer the user asks for. Hand it the goal, the diff, and the decisions it must
+hold the change to; take findings back as `VERDICT`, `[P#] path:line` findings,
+and **Areas not verified**. P0/P1 get fixed before done; P2 gets fixed or
+reported. Details, severity table and format: `references/review.md`.
+
+## Step 9 — Update the docs
 
 | What changed | Update |
 |---|---|

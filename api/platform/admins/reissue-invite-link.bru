@@ -1,0 +1,7 @@
+meta { name: Re-issue an operator's invite link, type: http, seq: 6 }
+post { url: {{adminBase}}/platform/admins/{{platformAdminId}}/invite-link, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission platform.manage_platform_admins: tier super_admin only.
+  200 { link, expiresAt }. A ONE-TIME link for an operator who has not set a password.
+}

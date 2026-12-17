@@ -9,6 +9,7 @@ import {
   type FixtureArticle,
 } from './articles.fixture';
 import { SITE_TENANTS } from './site-tenants';
+import { setSeedRole } from './keto';
 
 /**
  * DEMO content seed — dev only, never production, and no longer part of
@@ -184,8 +185,9 @@ async function main(): Promise<void> {
         // lead only so the opt-in path is visible locally — it is NOT the
         // production default, which is false (see schema/authors.ts).
         //
-        // `role` is re-applied on every run: fixtures are reset to their
-        // documented roles, so a role changed by hand while testing comes back.
+        // The role is re-applied on every run — in KETO, the role authority
+        // (authors.role is deprecated and stays NULL): fixtures are reset to
+        // their documented roles, so a role changed by hand comes back.
         const profile = {
           username: a.username,
           name: a.name,
@@ -193,7 +195,6 @@ async function main(): Promise<void> {
           quote: a.quote,
           telegram: a.telegram,
           contactPublic: a.contactPublic,
-          role: a.role,
         };
 
         let id: string;
@@ -215,6 +216,7 @@ async function main(): Promise<void> {
           });
         }
 
+        await setSeedRole(t.id, id, a.role);
         if (index === 0) resolvedAuthorId = id;
       }
 
@@ -285,6 +287,7 @@ async function main(): Promise<void> {
           .values({ id: uuidv7(), slug: r.slug, ...values })
           .onConflictDoUpdate({
             target: [articles.tenantId, articles.slug],
+            targetWhere: isNull(articles.deletedAt),
             set: values,
           });
       }
@@ -292,7 +295,7 @@ async function main(): Promise<void> {
       console.log(`seeded ${t.name} (${t.id})`);
     }
 
-    console.log('\nTenant ids — use these as Kong consumer custom_id values:');
+    console.log('\nTenant ids:');
     for (const t of TENANTS) console.log(`  ${t.nicheLabel.padEnd(12)} ${t.id}`);
   } finally {
     await client.end();

@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import { v7 as uuidv7 } from 'uuid';
 import { platformAdmins } from '../schema';
+import { grantSuperAdmin } from './keto';
 
 /**
  * The value `.env.example` ships and the README documents, so a fresh clone can
@@ -191,6 +192,7 @@ async function main(): Promise<void> {
         .where(eq(platformAdmins.id, existing.id));
 
       console.log(`updated platform_admins row ${existing.id}`);
+      await grantSuperAdmin(existing.id);
     }
     else {
       const id = uuidv7();
@@ -203,8 +205,10 @@ async function main(): Promise<void> {
       });
 
       console.log(`created platform_admins row ${id}`);
+      await grantSuperAdmin(id);
     }
 
+    // The tier lives in Keto (Platform:main#super_admins), not in the row.
     console.log(`\nsuper admin ready — log in as "${traits.username}"`);
   }
   finally {

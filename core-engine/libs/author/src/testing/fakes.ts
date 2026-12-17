@@ -1,5 +1,6 @@
 import type { TenantId } from '@core/shared';
-import type { Author } from '../domain/author';
+import type { Author, AuthorRole } from '../domain/author';
+import type { AnyPermission } from '../domain/permissions';
 import { statusOf } from '../domain/access';
 import type {
   AuthorChanges,
@@ -7,6 +8,16 @@ import type {
   AuthorWithUsage,
   NewAuthor,
 } from '../application/ports';
+import type {
+  AccessDirectory,
+  MemberRole,
+  PlatformTier,
+} from '../application/access-ports';
+import type {
+  PermissionChecker,
+  PermissionResource,
+  PermissionSubject,
+} from '../application/permission-ports';
 import {
   IdentityConflictError,
   type IdentityProvider,
@@ -63,12 +74,6 @@ export class FakeAuthorRepository implements AuthorRepository {
   async setDeactivated(tenantId: TenantId, authorId: string, at: Date | null): Promise<void> {
     const row = await this.findById(tenantId, authorId);
     if (row) row.deactivatedAt = at;
-  }
-
-  async countActiveAdmins(tenantId: TenantId): Promise<number> {
-    return this.rows.filter(
-      a => a.tenantId === tenantId && a.role === 'admin' && a.deactivatedAt === null,
-    ).length;
   }
 
   async existsWithUsername(tenantId: TenantId, username: string): Promise<boolean> {
@@ -169,5 +174,161 @@ export class FakeIdentityProvider implements IdentityProvider {
 
   async delete(identityId: string): Promise<void> {
     this.identities = this.identities.filter(i => i.id !== identityId);
+  }
+}
+
+type TenantRelation = 'admin' | 'editors' | 'contributors';
+const RELATION_OF: Record<AuthorRole, TenantRelation> = {
+  admin: 'admin',
+  editor: 'editors',
+  contributor: 'contributors',
+};
+const ROLE_OF: Record<TenantRelation, AuthorRole> = {
+  admin: 'admin',
+  editors: 'editor',
+  contributors: 'contributor',
+};
+const RANK: Record<AuthorRole, number> = { admin: 3, editor: 2, contributor: 1 };
+
+/**
+ * In-memory tuple set with the semantics of KetoAccessDirectory, including the
+ * atomic swap in appointAdmin. `failOn` makes the next call of a method throw.
+ */
+export class FakeAccessDirectory implements AccessDirectory {
+  /** `tenantId|relation|authorId` entries. */
+  tuples = new Set<string>();
+  tiers = new Map<string, PlatformTier>();
+  attached = new Set<string>();
+  failOn: Partial<Record<keyof AccessDirectory, Error>> = {};
+  /** Method names in call order, so a test can assert ordering against other fakes. */
+  calls: string[] = [];
+
+  private enter(method: keyof AccessDirectory) {
+    this.calls.push(method);
+    const error = this.failOn[method];
+    if (error) {
+      delete this.failOn[method];
+      throw error;
+    }
+  }
+
+  private key(tenantId: TenantId, relation: TenantRelation, authorId: string) {
+    return `${tenantId}|${relation}|${authorId}`;
+  }
+
+  private entries(tenantId: TenantId) {
+    return [...this.tuples]
+      .map(k => k.split('|') as [string, TenantRelation, string])
+      .filter(([t]) => t === tenantId);
+  }
+
+  /**
+   * Keto's semantics, not a kinder one: inserts first, then deletes, and a
+   * delete cancelled by an insert of the same tuple is dropped.
+   */
+  private apply(deltas: { action: 'insert' | 'delete'; key: string }[]) {
+    const inserted = new Set(deltas.filter(d => d.action === 'insert').map(d => d.key));
+    for (const d of deltas) if (d.action === 'insert') this.tuples.add(d.key);
+    for (const d of deltas) {
+      if (d.action === 'delete' && !inserted.has(d.key)) this.tuples.delete(d.key);
+    }
+  }
+
+  private ownKeys(tenantId: TenantId, authorId: string) {
+    return this.entries(tenantId)
+      .filter(([, , who]) => who === authorId)
+      .map(([, relation, who]) => this.key(tenantId, relation, who));
+  }
+
+  /** Test setup helper: grant a role directly. */
+  grant(tenantId: TenantId, authorId: string, role: AuthorRole) {
+    this.tuples.add(this.key(tenantId, RELATION_OF[role], authorId));
+  }
+
+  async roleOf(tenantId: TenantId, authorId: string): Promise<AuthorRole | null> {
+    this.enter('roleOf');
+    return (await this.rolesFor(tenantId)).get(authorId) ?? null;
+  }
+
+  async rolesFor(tenantId: TenantId): Promise<Map<string, AuthorRole>> {
+    const result = new Map<string, AuthorRole>();
+    for (const [, relation, who] of this.entries(tenantId)) {
+      const role = ROLE_OF[relation];
+      const current = result.get(who);
+      if (!current || RANK[role] > RANK[current]) result.set(who, role);
+    }
+    return result;
+  }
+
+  async adminOf(tenantId: TenantId): Promise<string | null> {
+    this.enter('adminOf');
+    return this.entries(tenantId).find(([, relation]) => relation === 'admin')?.[2] ?? null;
+  }
+
+  async setMemberRole(tenantId: TenantId, authorId: string, role: MemberRole): Promise<void> {
+    this.enter('setMemberRole');
+    this.apply([
+      ...this.ownKeys(tenantId, authorId).map(key => ({ action: 'delete' as const, key })),
+      { action: 'insert', key: this.key(tenantId, RELATION_OF[role], authorId) },
+    ]);
+  }
+
+  async appointAdmin(
+    tenantId: TenantId,
+    authorId: string,
+  ): Promise<{ previousAdminId: string | null }> {
+    this.enter('appointAdmin');
+    const others = this.entries(tenantId)
+      .filter(([, relation, who]) => relation === 'admin' && who !== authorId)
+      .map(([, , who]) => who);
+    const alreadyAdmin = this.tuples.has(this.key(tenantId, 'admin', authorId));
+    if (alreadyAdmin && others.length === 0) return { previousAdminId: null };
+
+    this.apply([
+      ...others.flatMap(previous => [
+        { action: 'delete' as const, key: this.key(tenantId, 'admin', previous) },
+        { action: 'insert' as const, key: this.key(tenantId, 'editors', previous) },
+      ]),
+      ...this.ownKeys(tenantId, authorId).map(key => ({ action: 'delete' as const, key })),
+      { action: 'insert', key: this.key(tenantId, 'admin', authorId) },
+    ]);
+    return { previousAdminId: others[0] ?? null };
+  }
+
+  async platformTierOf(platformAdminId: string): Promise<PlatformTier | null> {
+    this.enter('platformTierOf');
+    return this.tiers.get(platformAdminId) ?? null;
+  }
+
+  async platformTiers(): Promise<Map<string, PlatformTier>> {
+    this.enter('platformTiers');
+    return new Map(this.tiers);
+  }
+
+  async setPlatformTier(platformAdminId: string, tier: PlatformTier): Promise<void> {
+    this.enter('setPlatformTier');
+    this.tiers.set(platformAdminId, tier);
+  }
+
+  async attachTenant(tenantId: TenantId): Promise<void> {
+    this.enter('attachTenant');
+    this.attached.add(tenantId);
+  }
+}
+
+/** Allows exactly the (subject, permission, resource) triples registered with `allow`. */
+export class FakePermissionChecker implements PermissionChecker {
+  private readonly allowed = new Set<string>();
+
+  allow(subject: PermissionSubject, permission: AnyPermission, resource: PermissionResource) {
+    this.allowed.add(JSON.stringify([subject, permission, resource]));
+  }
+
+  async can(
+    subject: PermissionSubject,
+    permission: AnyPermission,
+    resource: PermissionResource,
+  ): Promise<boolean> {
+    return this.allowed.has(JSON.stringify([subject, permission, resource]));
   }
 }

@@ -126,3 +126,54 @@ export const SEED = {
   /** Exists in BOTH tenants — that is what makes it useful for isolation tests. */
   sharedSlug: 'shared-slug-across-tenants',
 } as const;
+
+/**
+ * A site's public-API access token: OAuth2 client-credentials against Hydra
+ * through the gateway, exactly as the site's server does it. Cached per run.
+ * Secrets come from TECH_/GAMING_SITE_CLIENT_SECRET (task test:integration
+ * loads infrastructure/env/.env).
+ */
+const SITE_CLIENTS = {
+  technology: { id: 'site-technology', secretEnv: 'TECH_SITE_CLIENT_SECRET' },
+  gaming: { id: 'site-gaming', secretEnv: 'GAMING_SITE_CLIENT_SECRET' },
+} as const;
+const tokenCache = new Map<string, string>();
+
+export async function siteToken(
+  site: keyof typeof SITE_CLIENTS,
+  scope = 'public.read public.views',
+): Promise<string> {
+  const key = `${site} ${scope}`;
+  const hit = tokenCache.get(key);
+  if (hit) return hit;
+  const client = SITE_CLIENTS[site];
+  const secret = process.env[client.secretEnv];
+  if (!secret) throw new Error(`${client.secretEnv} is not set`);
+  const res = await fetch(`${GATEWAY}/oauth2/token`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Basic ${Buffer.from(`${client.id}:${secret}`).toString('base64')}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope }).toString(),
+  });
+  if (!res.ok) throw new Error(`token for ${site} → ${res.status}: ${await res.text()}`);
+  const token = ((await res.json()) as { access_token: string }).access_token;
+  tokenCache.set(key, token);
+  return token;
+}
+
+/** A /public/v1 request as a site's server makes it. */
+export async function publicApi(
+  site: keyof typeof SITE_CLIENTS,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  return api(`/public/v1${path}`, {
+    ...init,
+    headers: {
+      ...(init.headers as Record<string, string> | undefined),
+      Authorization: `Bearer ${await siteToken(site)}`,
+    },
+  });
+}

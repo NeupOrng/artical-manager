@@ -57,7 +57,10 @@ admin genuinely has no tenant, and `null` there means "does not apply", not
   "name": "Mara Okonkwo",
   "tenantId": "0198f000-…",
   "tenantName": "Technology Site",  // so the chrome can name the site without a 2nd request
-  "role": "admin"             // admin | editor | contributor
+  "role": "admin",            // admin | editor | contributor — read from Keto per request
+  "permissions": ["dashboard.read", "articles.read", "articles.write"],
+  "tier": null,               // operator tier; null for an author
+  "platformPermissions": []   // empty for an author
 }
 ```
 
@@ -70,9 +73,18 @@ admin genuinely has no tenant, and `null` there means "does not apply", not
   "name": "Platform Owner",
   "tenantId": null,           // has no tenant, by design
   "tenantName": null,         // same
-  "role": null                // has no tenant role, by design
+  "role": null,               // has no tenant role, by design
+  "permissions": [],          // no tenant permissions, by design
+  "tier": "super_admin",      // super_admin | admin — from Keto
+  "platformPermissions": ["platform.operate", "platform.manage_platform_admins",
+                          "platform.oversee_content"]
 }
 ```
+
+`permissions` and `platformPermissions` are what the UI branches on to show or
+hide controls — never on `role` or `tier` names. `tier` reaches the wire for
+display only. Tier `admin` holds `platform.operate`; `super_admin` additionally
+holds `platform.manage_platform_admins` and `platform.oversee_content`.
 
 `tenantName` is null for an author only if the tenant row vanished underneath
 them — a broken FK, not a normal state. The admin chrome renders without a site
@@ -87,7 +99,10 @@ input — every tenant-scoped query resolves the tenant server-side from the
 principal.
 
 Errors: `401` no identity header (edge misconfigured — should be unreachable),
-`403` identity valid but not provisioned, or deactivated.
+`403` identity valid but not provisioned, or deactivated. Guard refusals are
+top-level `{ "code", "message" }` — see [Guard refusals](#guard-refusals-and-503s).
+`503` `ACCESS_UNAVAILABLE` when Keto cannot answer: the role and tier are read
+from Keto per request, so no answer means no access, never a default.
 
 ---
 
@@ -333,8 +348,13 @@ section had been retired could not be saved at all, not even to fix a typo
 
 Published articles for the calling tenant, paginated. **Built.**
 
-Tenancy comes from `X-Tenant-Key` → Kong `key-auth` → `X-Consumer-Custom-ID`.
-Never from a query parameter.
+Authenticated by a site access token: the site's server sends
+`Authorization: Bearer <Hydra access token>` (OAuth2 client-credentials, scope
+`public.read`; `public.views` for `POST /views`). Oathkeeper introspects it and
+the API resolves the tenant from the token's client id
+(`tenants.hydra_client_id`). Tenancy is never in the token body and never a
+query parameter. No token → `401`; a token without the needed scope → `403`.
+See `auth-request-flow.md` "Public routes".
 
 ```jsonc
 {
@@ -398,8 +418,9 @@ resolve to one page rather than one 404.
 ## `POST /public/v1/views`
 
 Records that a published article was read. Sites call it from their own Nitro
-route (the tenant key never reaches a browser), once per article per browser
-session.
+route (the site's client secret never reaches a browser), once per article per
+browser session. Requires a token with scope `public.views`; a read-only token
+gets `403`.
 
 ```jsonc
 // request
@@ -612,7 +633,7 @@ the operator can bootstrap a site and then stays out of it.
   "username": "nina-sato",      // login identifier AND /author/:username. FIXED.
   "name": "Nina Sato",
   "email": "nina@example.com",  // contact address, NOT a credential
-  "role": "contributor",        // admin | editor | contributor
+  "role": "contributor",        // admin | editor | contributor | null — from Keto
   "status": "invited",          // active | invited | deactivated — DERIVED
   "lastSeenAt": null,           // null => never signed in => "invited"
   "deactivatedAt": null,
@@ -627,6 +648,19 @@ the operator can bootstrap a site and then stays out of it.
 how an unaccepted invite is told from an active account without asking Kratos
 whether a password exists. `lastSeenAt` is written by the guard, throttled to
 once an hour, so it is "roughly when", not an audit trail.
+
+**`role` is read from Keto and is nullable.** `null` means no role has been
+assigned (for example an invite whose role write failed): that person is refused
+with `403 NO_ROLE` until a role is set. It is never defaulted.
+
+**`admin` is not assignable by a site.** A site has exactly one admin, appointed
+(and replaced) only by a platform operator — see
+[Platform: sites](#platform-sites). On the site-admin endpoints,
+`POST /admin/v1/authors` with `role: "admin"`, and `PATCH /admin/v1/authors/:id`
+that sets `role: "admin"` or changes the current admin's role, are refused with
+`403 ADMIN_ROLE_NOT_ASSIGNABLE`. The platform invite
+(`POST /admin/v1/platform/tenants/:tenantId/authors`) may grant `admin`; the
+previous admin becomes an editor.
 
 `kratosIdentityId` is **never** exposed — it identifies the account to the
 identity service.
@@ -669,20 +703,15 @@ their public author page 404s and bylines render unlinked.
 
 ### `GET /admin/v1/platform/tenants`
 
-→ `{ "data": [ { "id", "name", "domain", "nicheLabel", "authorCount" } ] }`
-
-Every site, for the operator to pick one. Deliberately unscoped — the one read
-that is legitimate because the caller has no tenant of their own and selecting
-one is the point. A separate shape from the dashboard's tenant summary, so
-future dashboard metrics do not silently join this response.
+Moved: see [Platform: sites](#platform-sites). The response is now `TenantAdminDto`.
 
 ### `GET /admin/v1/platform/tenants/:tenantId/authors`
 
-→ `{ "data": [ Author ] }`. The same author shape, for a named site.
+Permission `platform.operate`. → `{ "data": [ Author ] }`. The same author shape, for a named site.
 
 ### `POST /admin/v1/platform/tenants/:tenantId/authors`
 
-Same body and same `201` response as the site-admin invite — it is the same use
+Permission `platform.operate`. Same body and same `201` response as the site-admin invite — it is the same use
 case, reached with the tenant from the path instead of the session. `404` if
 there is no such site, checked **before** anything is created: otherwise an
 invite against a bad id would leave a Kratos identity attached to a row nobody
@@ -692,18 +721,366 @@ can reach.
 
 | Code | Status | When |
 |---|---|---|
-| `USERNAME_TAKEN` | 409 | That username exists — possibly on another site (see below) |
-| `EMAIL_IN_USE` | 409 | That address already has an account, anywhere |
+| `AUTHOR_USERNAME_TAKEN` | 409 | That username exists — possibly on another site (see below) |
+| `AUTHOR_EMAIL_IN_USE` | 409 | That address already has an account, anywhere |
 | `AUTHOR_USERNAME_INVALID` | 422 | Fails the shared username rule |
 | `AUTHOR_NOT_FOUND` | 404 | No such author, **or** they belong to another site |
-| `LAST_ADMIN` | 409 | Would leave the site with no active admin |
-| `SELF_DEACTIVATION` | 409 | You cannot withdraw your own access |
+| `ADMIN_ROLE_NOT_ASSIGNABLE` | 403 | A site admin tried to grant `admin`, or to change the admin's role |
+| `AUTHOR_SELF_DEACTIVATION` | 409 | You cannot withdraw your own access |
+| `AUTHOR_DEACTIVATED` | 409 | Edit or re-issue on a deactivated author — reactivate first |
+| `AUTHOR_ALREADY_ACTIVE` | 409 | Re-issue an invite for someone who has already signed in |
 | `IDENTITY_UNAVAILABLE` | 503 | Kratos did not respond. Safe to retry |
+| `ACCESS_UNAVAILABLE` | 503 | Keto did not respond. Nothing was changed; retry |
 
 **Conflicts cross site boundaries, by design.** Kratos enforces username and
 email uniqueness installation-wide, so a 409 can mean "taken on another site".
 Usernames are already public; an email conflict leaks only that the address has
 an account somewhere. Accepted and recorded (decision B5).
+
+---
+
+## Platform: sites
+
+Running sites — the operator's surface. Base path `/admin/v1/platform/tenants`.
+**Built 2026-12-17.**
+
+Each route carries exactly one permission, checked against Keto:
+
+- `platform.operate` — an operator on the platform as a whole (tier `admin` and
+  `super_admin`).
+- `site.<x>` — an operator on **the site named by `:tenantId` in the path**. The
+  site comes from the path and is never read from a body.
+
+An author principal is refused on every route (`403`). Error bodies are listed in
+[Errors on the operator surfaces](#errors-on-the-operator-surfaces).
+
+### The site shape (`TenantAdminDto`)
+
+```jsonc
+{
+  "id": "0198f000-…",
+  "name": "Technology Site",
+  "domain": "news.example.com",
+  "nicheLabel": "Technology",
+  "hydraClientId": "site-technology",  // null = no credentials yet; regenerate to create them
+  "admin": {                           // null = no admin appointed yet
+    "authorId": "019fdc…",
+    "username": "nina-sato",           // null on rows predating the profile feature
+    "name": "Nina Sato"
+  },
+  "authorCount": 4,                    // people with access, deactivated included
+  "publishedCount": 12,
+  "draftCount": 3
+}
+```
+
+Counts only, never content. `admin` is null also when Keto names an admin whose
+row is gone.
+
+### `GET /admin/v1/platform/tenants`
+
+Permission `platform.operate`. → `{ "data": [ TenantAdminDto ] }`
+
+Every site. Deliberately unscoped: the caller has no tenant of their own and
+choosing one is the point. This replaces the earlier
+`{ id, name, domain, nicheLabel, authorCount }` shape; the new fields are
+`hydraClientId`, `admin`, `publishedCount`, `draftCount`.
+
+### `POST /admin/v1/platform/tenants`
+
+Permission `platform.operate`. Creates the site, its API credentials and its
+access entry.
+
+```jsonc
+// request — all required, trimmed
+{ "name": "Gaming Site",        // 1–120
+  "domain": "play.example.com", // 1–253, a bare hostname
+  "nicheLabel": "Gaming" }      // 1–60
+// 201
+{ "tenant": TenantAdminDto,
+  "credentials": { "clientId": "…", "clientSecret": "…" } }   // ONE-TIME SECRET
+```
+
+> **`credentials.clientSecret` is shown once.** It is never stored and no
+> endpoint returns it again; losing it means regenerating. Do not log it.
+
+Errors: `400` DTO validation; `409 TENANT_DOMAIN_TAKEN`;
+`422 TENANT_DOMAIN_INVALID`; `422 TENANT_FIELD_INVALID`; `403`;
+`503 CREDENTIALS_UNAVAILABLE` / `ACCESS_UNAVAILABLE`.
+
+### `PATCH /admin/v1/platform/tenants/:tenantId`
+
+Permission `site.edit_domain`. Edit name, niche label, domain. Omitted fields are
+untouched. Changing the domain changes where the site is served.
+
+```jsonc
+{ "name"?: "…", "domain"?: "…", "nicheLabel"?: "…" }   // same limits as create
+```
+
+→ `200 TenantAdminDto`. Errors: `400`; `404 TENANT_NOT_FOUND`;
+`409 TENANT_DOMAIN_TAKEN`; `422 TENANT_DOMAIN_INVALID` / `TENANT_FIELD_INVALID`;
+`403`.
+
+### `POST /admin/v1/platform/tenants/:tenantId/credentials/regenerate`
+
+Permission `site.manage_credentials`. No body. Issues a new API secret; the old
+one stops working immediately (Oathkeeper/Kong caches may honour an already
+validated token for up to 60 s). A site with no credentials yet gets them created.
+
+```jsonc
+// 200
+{ "clientId": "site-technology", "clientSecret": "…" }   // ONE-TIME SECRET
+```
+
+> **`clientSecret` is shown once.** Redeploy the site with it.
+
+Errors: `404 TENANT_NOT_FOUND`; `403`; `503 CREDENTIALS_UNAVAILABLE` (retry).
+
+### `POST /admin/v1/platform/tenants/:tenantId/admin`
+
+Permission `site.appoint_admin`. Appoints the site's one admin. Send **exactly
+one** of `authorId` or `invite`:
+
+```jsonc
+// promote an existing author of THIS site
+{ "authorId": "019fdc…" }
+// or create a new person as admin
+{ "invite": { "username": "nina-sato",   // 3–64
+              "name": "Nina Sato",       // 1–120
+              "email": "nina@example.com" } }
+// 201
+{
+  "admin": { "authorId": "…", "username": "nina-sato", "name": "Nina Sato" },
+  "previousAdminId": "019fdc…",    // demoted to editor; null = there was none
+  "invite": { "link": "…", "expiresAt": "2026-12-20T00:00:00.000Z" }  // ONE-TIME LINK
+}
+```
+
+`invite` (the response field) is present **only** when a new person was invited.
+The link is single-use, **shown once** and not stored.
+
+Errors: `400` both or neither of `authorId` / `invite`, or invalid fields;
+`404 TENANT_NOT_FOUND` / `AUTHOR_NOT_FOUND` (no such site, or the author belongs
+to another site); `409 AUTHOR_USERNAME_TAKEN` / `AUTHOR_EMAIL_IN_USE` /
+`AUTHOR_DEACTIVATED`; `422 AUTHOR_USERNAME_INVALID`; `403`;
+`503 IDENTITY_UNAVAILABLE` / `ACCESS_UNAVAILABLE`.
+
+---
+
+## Platform: admins
+
+Managing the operators themselves. Base path `/admin/v1/platform/admins`.
+**Built 2026-12-17.** Every route requires **`platform.manage_platform_admins`**,
+which only tier `super_admin` holds. Tier `admin` gets `403` on all of them.
+
+### The platform admin shape
+
+```jsonc
+{
+  "id": "019fdcce-…",
+  "username": "ops-sam",
+  "name": "Sam Ops",
+  "email": "sam@example.com",
+  "tier": "admin",        // super_admin | admin | null — from Keto; null = no tier, can do nothing
+  "isActive": true,
+  "createdAt": "2026-12-17T08:00:00.000Z"
+}
+```
+
+### `GET /admin/v1/platform/admins`
+
+→ `{ "data": [ PlatformAdmin ] }` — every operator, active or not.
+
+### `POST /admin/v1/platform/admins`
+
+```jsonc
+{ "username": "ops-sam",   // 3–64
+  "name": "Sam Ops",       // 1–120
+  "email": "sam@example.com",
+  "tier": "admin" }        // super_admin | admin
+// 201
+{ "admin": PlatformAdmin,
+  "invite": { "link": "…", "expiresAt": "…" } }   // ONE-TIME LINK
+```
+
+Creates a login with **no password**; the link sets one. **Shown once**, not
+stored — re-issue it with `invite-link` below.
+
+Errors: `400`; `409 AUTHOR_USERNAME_TAKEN` / `AUTHOR_EMAIL_IN_USE` (installation
+wide); `422 AUTHOR_USERNAME_INVALID`; `403`;
+`503 IDENTITY_UNAVAILABLE` / `ACCESS_UNAVAILABLE`.
+
+### `PATCH /admin/v1/platform/admins/:platformAdminId`
+
+`{ "tier": "super_admin" | "admin" }` → `200 PlatformAdmin`. Not your own tier,
+and never the last active super admin.
+
+Errors: `400`; `404 PLATFORM_ADMIN_NOT_FOUND`;
+`403 PLATFORM_ADMIN_SELF_MODIFICATION` (your own account);
+`409 LAST_SUPER_ADMIN`; `403`; `503 ACCESS_UNAVAILABLE`.
+
+### `POST /admin/v1/platform/admins/:platformAdminId/deactivate`
+
+No body → `204`. Refused on their next request; the login is disabled and
+sessions are ended. Errors: `404 PLATFORM_ADMIN_NOT_FOUND`;
+`403 PLATFORM_ADMIN_SELF_MODIFICATION`; `409 LAST_SUPER_ADMIN`.
+
+### `POST /admin/v1/platform/admins/:platformAdminId/reactivate`
+
+No body → `204`. They sign in again; sessions are not restored.
+Errors: `404 PLATFORM_ADMIN_NOT_FOUND`.
+
+### `POST /admin/v1/platform/admins/:platformAdminId/invite-link`
+
+No body → `200 { "link": "…", "expiresAt": "…" }` — a fresh **one-time** link
+for an operator who has not set a password. Errors: `404 PLATFORM_ADMIN_NOT_FOUND`.
+
+---
+
+## Platform: oversight and moderation
+
+A super admin's read access to any site's content, plus moderation. Base path
+`/admin/v1/platform/tenants/:tenantId`. **Built 2026-12-17.** Every route names
+the site in the path; an unknown site is `404 TENANT_NOT_FOUND`. Tier `admin`
+gets `403` on all of them.
+
+| Route | Permission |
+|---|---|
+| `GET …/articles`, `GET …/articles/:articleId`, `GET …/dashboard` | `site.oversee` |
+| `POST …/articles/:articleId/force-draft`, `DELETE …/articles/:articleId` | `site.moderate` |
+
+### `GET /admin/v1/platform/tenants/:tenantId/articles?status=&search=&limit=&offset=`
+
+Read-only. `status`: `draft` | `published` | `deleted` (soft-deleted only);
+omitted = **every** article, soft-deleted included. `search`: case-insensitive
+title match, ≤120. `limit` 1–100 (default 25), `offset` ≥0 (default 0). A bad
+value is a `400`.
+
+```jsonc
+{
+  "data": [{
+    "id": "…", "title": "…", "slug": "…",
+    "status": "published",            // draft | published
+    "authorId": "…", "authorName": "…",
+    "authorUsername": "mara-okonkwo", // null possible
+    "categoryName": "Reviews",        // null when uncategorised
+    "publishedAt": "…",               // null on a draft
+    "updatedAt": "…",
+    "deletedAt": null,                // set when soft-deleted
+    "deleted": false
+  }],
+  "total": 41                         // matching rows across all pages
+}
+```
+
+This list uses `total` at the top level, not the `meta` envelope of the public
+list.
+
+### `GET /admin/v1/platform/tenants/:tenantId/articles/:articleId`
+
+One article in full:
+
+```jsonc
+{
+  "id": "…", "title": "…", "slug": "…", "status": "draft",
+  "excerpt": null, "coverImage": null,       // nullable
+  "publishedAt": null, "updatedAt": "…",
+  "authorId": "…", "authorName": "…",
+  "categoryId": null, "categoryName": null,
+  "content": { "type": "doc", "content": [] },   // TipTap block JSON
+  "deletedAt": null, "deleted": false,
+  "deletedByPlatformAdminId": null               // who soft-deleted it
+}
+```
+
+`404 ARTICLE_NOT_FOUND` for an unknown article or one on another site.
+
+### `GET /admin/v1/platform/tenants/:tenantId/dashboard?range=&tz=`
+
+The same payload and query as
+[`GET /admin/v1/dashboard/analytics`](#get-adminv1dashboardanalyticsrangetz),
+computed for the named site over the whole site (always site scope, never
+"mine").
+
+### `POST /admin/v1/platform/tenants/:tenantId/articles/:articleId/force-draft`
+
+No body → `204`. Pulls a published article back to draft. Status only, never
+content. Idempotent on a draft. `404` for an unknown site, or an unknown or
+soft-deleted article.
+
+### `DELETE /admin/v1/platform/tenants/:tenantId/articles/:articleId`
+
+No body → `204`. Soft-deletes, forcing the article to draft in the same write so
+a deleted article can never be public. Idempotent. Records
+`deletedByPlatformAdminId`. `404` for an unknown site or article.
+
+---
+
+## Site settings
+
+A site admin's own site. The site comes from the **session**, never the request.
+Base path `/admin/v1/site/settings`. **Built 2026-12-17.** Both routes require
+`settings.manage`, held by the site admin only (author principals only; an
+operator gets `403`).
+
+```jsonc
+// SiteSettings
+{ "name": "Technology Site",
+  "nicheLabel": "Technology",
+  "domain": "news.example.com" }   // READ-ONLY here
+```
+
+### `GET /admin/v1/site/settings`
+
+→ `200 SiteSettings`.
+
+### `PATCH /admin/v1/site/settings`
+
+```jsonc
+{ "name"?: "…",        // 1–120, trimmed
+  "nicheLabel"?: "…" } // 1–60, trimmed
+```
+
+→ `200 SiteSettings`. **`domain` is not editable here** — only a platform
+operator can change it (`PATCH /admin/v1/platform/tenants/:tenantId`). Sending
+`domain`, or any unknown field, is a **`400`** from validation
+(`forbidNonWhitelisted`), not silently ignored. Also `400` for an empty or
+too-long value; `422 TENANT_FIELD_INVALID` from the domain layer.
+
+---
+
+## Errors on the operator surfaces
+
+### Domain errors
+
+`{ "error": { "code", "message", "details"? } }` — status by kind: invariant 422,
+conflict 409, not-found 404, forbidden 403. Codes are listed per route above.
+
+| Code | Status |
+|---|---|
+| `TENANT_NOT_FOUND` | 404 |
+| `TENANT_DOMAIN_TAKEN` | 409 |
+| `TENANT_DOMAIN_INVALID` | 422 |
+| `TENANT_FIELD_INVALID` | 422 |
+| `PLATFORM_ADMIN_NOT_FOUND` | 404 |
+| `PLATFORM_ADMIN_SELF_MODIFICATION` | 403 |
+| `LAST_SUPER_ADMIN` | 409 |
+| `ADMIN_ROLE_NOT_ASSIGNABLE` | 403 |
+
+### Guard refusals and 503s
+
+- **`503` `ACCESS_UNAVAILABLE`** (Keto) and **`503` `CREDENTIALS_UNAVAILABLE`**
+  (Hydra) use the same envelope as domain errors: `{ "error": { "code", "message" } }`.
+  Retry; nothing was changed. Never an allow.
+- **Guard refusals are top-level `{ "code", "message" }`, with no `error`
+  wrapper** — a known inconsistency, documented as it is. `403 NO_ROLE` (author
+  with no role in Keto), `403 NO_PLATFORM_TIER` (operator with no tier),
+  `403 ACCOUNT_DEACTIVATED` (author).
+- A permission refusal (the caller lacks the route's permission, or an author
+  calls an operator route) and a deactivated operator are a plain Nest `403`:
+  `{ "statusCode": 403, "message": "…", "error": "Forbidden" }`.
+- A DTO validation failure is Nest's default `400`:
+  `{ "statusCode": 400, "message": ["…"], "error": "Bad Request" }`.
 
 ---
 

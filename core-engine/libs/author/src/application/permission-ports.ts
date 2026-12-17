@@ -1,46 +1,37 @@
 import type { TenantId } from '@core/shared';
-import type { AuthorRole } from '../domain/author';
-import type { Permission } from '../domain/permissions';
+import type { AnyPermission } from '../domain/permissions';
 
 export const PERMISSION_CHECKER = Symbol('PERMISSION_CHECKER');
 
 /**
- * Who is asking. Deliberately a structural subset of the API's author principal
- * rather than that type imported: `libs/` must not depend on `apps/`
- * (core-engine/CLAUDE.md), and a checker needs nothing else.
+ * Who is asking. A structural shape rather than the API's principal type:
+ * `libs/` must not depend on `apps/` (core-engine/CLAUDE.md). Ids are row ids
+ * (`authors.id`, `platform_admins.id`), never Kratos identity ids.
  */
-export interface PermissionSubject {
-  authorId: string;
-  tenantId: TenantId;
-  role: AuthorRole;
-}
+export type PermissionSubject =
+  | { kind: 'author'; authorId: string; tenantId: TenantId }
+  | { kind: 'platform-admin'; platformAdminId: string };
+
+/** What is being acted on: one site, or the platform itself. */
+export type PermissionResource =
+  | { kind: 'tenant'; tenantId: TenantId }
+  | { kind: 'platform' };
 
 /**
- * What is being acted on. Only the tenant today — a permission answer never
- * depends on which article or author is named, because roles are site-wide.
+ * The one place authorization is decided. Keto is the authority.
  *
- * It is in the signature so the relational model has somewhere to go: with Keto,
- * "can Sam edit THIS piece" is a question about a resource, and the call sites
- * would already be passing one.
- */
-export interface PermissionResource {
-  tenantId: TenantId;
-}
-
-/**
- * The one place authorization is decided.
+ * ASYNC because the answer is a network call. A failure to reach Keto THROWS
+ * (AccessServiceUnavailableError) — it is never reported as `false`, so an outage
+ * is a 503, not a silent denial that looks like a permissions bug.
  *
- * ASYNC on purpose, even though today's implementation is a table lookup: the
- * Keto implementation is a network call, and a synchronous signature now would
- * mean changing every call site later. See infrastructure/ory/keto/README.md.
- *
- * NOT tenant isolation. Isolation is enforced by repositories scoping every
- * query, so a foreign id is a 404. This answers "may this role do this at all".
+ * NOT tenant isolation. Isolation is Row-Level Security plus repositories that
+ * scope every query, so a foreign id is a 404. This answers "may this subject do
+ * this at all".
  */
 export interface PermissionChecker {
   can(
     subject: PermissionSubject,
-    permission: Permission,
+    permission: AnyPermission,
     resource: PermissionResource,
   ): Promise<boolean>;
 }

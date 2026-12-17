@@ -2,7 +2,7 @@
  * Records that a published article was read.
  *
  * The only public write either site makes. It exists as a Nitro route rather
- * than the browser calling the gateway directly because the tenant key must
+ * than the browser calling the gateway directly because the API client secret must
  * never reach client code — see server/utils/publicApi.ts.
  *
  * It also passes the reader's IP and user agent to the API as X-Reader-*

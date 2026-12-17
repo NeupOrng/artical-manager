@@ -1,8 +1,8 @@
 # Ory Keto — relationship-based permissions.
 #
-# DEPLOYED BUT NOT THE AUTHORITY. NestJS decides permissions from the live
-# `authors.role` / `platform_admins` row. Read ./README.md — the namespaces below
-# describe where this is going, not what enforces anything today.
+# THE PERMISSION AUTHORITY (decided 2026-12-17). NestJS asks Keto, through
+# KetoPermissionChecker, for every protected action. The model is
+# namespaces.keto.ts. Read ./README.md.
 #
 # dsn comes from DSN in the environment; Keto does no substitution on this file.
 
@@ -19,12 +19,9 @@ serve:
     port: 4468
 
 namespaces:
-  - id: 0
-    name: Tenant
-  - id: 1
-    name: Article
-  - id: 2
-    name: Platform
+  # The Ory Permission Language model. Replaces the numbered namespace list
+  # (nothing had been written under it). See namespaces.keto.ts.
+  location: file:///etc/config/keto/namespaces.keto.ts
 
 log:
   level: info

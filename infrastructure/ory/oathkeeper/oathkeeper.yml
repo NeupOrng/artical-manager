@@ -64,17 +64,19 @@ authenticators:
       only:
         - ory_kratos_session
 
-  # Deployed but NOT in the login path — this is the Hydra swap point.
-  #
-  # When a non-browser API client appears, enable this and change the
-  # authenticator on the admin rule from cookie_session to oauth2_introspection.
-  # NestJS does not change: it still reads one header. That is the entire reason
-  # Hydra was deferred rather than designed around.
+  # Site-to-API tokens (decided 2026-12-17). Validates a Hydra access token on
+  # /public/v1/* by asking Hydra's ADMIN introspection endpoint (internal
+  # only). Each rule names the scope it needs. Cached so a busy site does not
+  # cost a Hydra round trip per read; the TTL bounds how long a revoked token
+  # keeps working, and stays below Hydra's access-token lifespan.
   oauth2_introspection:
-    enabled: false
+    enabled: true
     config:
       introspection_url: http://hydra:4445/admin/oauth2/introspect
       scope_strategy: exact
+      cache:
+        enabled: true
+        ttl: 60s
 
   # Required so a rule can explicitly declare "no credential expected" rather
   # than falling through to whatever happens to be enabled.
@@ -97,12 +99,15 @@ authorizers:
     enabled: true
 
 mutators:
-  # Sets the one header NestJS trusts.
+  # Headers are set PER RULE (access-rules.yml), never here. Oathkeeper MERGES a
+  # rule's mutator config into this global one, so a global
+  # X-Kratos-Identity-Id would also be stamped — with a site's CLIENT ID — onto
+  # every /public/v1 request. Admin rules set X-Kratos-Identity-Id; public rules
+  # set X-OAuth-Client-Id; neither can leak into the other.
   header:
     enabled: true
     config:
-      headers:
-        X-Kratos-Identity-Id: "{{ print .Subject }}"
+      headers: {}
 
   noop:
     enabled: true

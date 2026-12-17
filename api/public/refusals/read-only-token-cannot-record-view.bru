@@ -1,0 +1,34 @@
+meta { name: Refusal — read-only token cannot record a view, type: http, seq: 2 }
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: {{gatewayUrl}}/oauth2/token
+  refresh_token_url:
+  client_id: {{techClientId}}
+  client_secret: {{techClientSecret}}
+  scope: public.read
+  credentials_placement: basic_auth_header
+  credentials_id: tech-site-read-only
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+post { url: {{publicBase}}/views, body: json, auth: oauth2 }
+
+body:json {
+  { "articleId": "00000000-0000-7000-8000-000000000000" }
+}
+
+docs {
+  A token minted with scope public.read only, POSTing to /views, which needs
+  public.views. Expect 403 from Oathkeeper's scope check. A 404 or 201 means
+  the scope is not being enforced and any read token can write.
+}
+
+tests {
+  test("returns 403", function () {
+    expect(res.status).to.equal(403);
+  });
+}

@@ -9,8 +9,9 @@ docs {
 
   Two shapes, discriminated on `kind`:
 
-    author         → has tenantId and role
-    platform-admin → both are null, by design; they have no tenant
+    author         → tenantId, role (from Keto), permissions; tier null
+    platform-admin → tenantId and role null, by design; tier
+                     (super_admin | admin) and platformPermissions set
 
   Set `sessionCookie` by logging in at http://localhost:3001 and copying the
   ory_kratos_session cookie, or drive the Kratos flow from this collection.

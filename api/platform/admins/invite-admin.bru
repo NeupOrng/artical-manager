@@ -1,0 +1,11 @@
+meta { name: Invite a platform admin, type: http, seq: 2 }
+post { url: {{adminBase}}/platform/admins, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "username": "ops-sam", "name": "Sam Ops", "email": "sam@example.com", "tier": "admin" }
+}
+docs {
+  Permission platform.manage_platform_admins: tier super_admin only.
+  201 { admin, invite: { link, expiresAt } }. invite.link is a ONE-TIME link for
+  setting a first password; shown once. 409 AUTHOR_USERNAME_TAKEN / AUTHOR_EMAIL_IN_USE.
+}

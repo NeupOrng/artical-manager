@@ -65,7 +65,16 @@ export const authors = pgTable(
      */
     contactPublic: boolean('contact_public').notNull().default(false),
 
-    role: authorRole('role').notNull().default('contributor'),
+    /**
+     * DEPRECATED — Keto is the authority for roles since 2026-12-17
+     * (infrastructure/ory/keto/namespaces.keto.ts). Nothing reads or writes
+     * this any more. It stays, nullable and without a default, only so
+     * `task keto:backfill` can copy existing roles into Keto in production. The
+     * column is DROPPED in the following release (additive-first:
+     * docs/database-and-migrations.md). Do not start reading it again: a role in
+     * two stores is exactly the drift Keto replaced.
+     */
+    role: authorRole('role'),
 
     /**
      * Set when an author is deactivated; null while they have access.

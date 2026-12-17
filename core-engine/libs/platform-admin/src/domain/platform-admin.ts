@@ -15,6 +15,8 @@
  */
 export interface PlatformAdmin {
   id: string;
+  /** The Kratos identity behind this operator — what deactivation and invites act on. */
+  kratosIdentityId: string;
   /** Login identity handle, matching the Kratos `username` trait. */
   username: string;
   name: string;
@@ -26,4 +28,5 @@ export interface PlatformAdmin {
    * immediately instead of at the next token expiry.
    */
   isActive: boolean;
+  createdAt: Date;
 }

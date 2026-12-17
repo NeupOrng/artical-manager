@@ -1,0 +1,8 @@
+meta { name: Site settings, type: http, seq: 1 }
+get { url: {{adminBase}}/site/settings, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission settings.manage: the site admin of their own site (session decides
+  the site). Run with a site admin session; operators and other roles get 403.
+  { name, nicheLabel, domain } - domain is read-only.
+}

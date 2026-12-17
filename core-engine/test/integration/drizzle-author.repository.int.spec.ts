@@ -4,6 +4,7 @@ import postgres from 'postgres';
 import { asTenantId } from '@core/shared';
 import * as schema from '@core/database';
 import { DrizzleAuthorRepository } from '@core/author/infrastructure/drizzle-author.repository';
+import { appUrl } from './helpers/db';
 
 /**
  * Tenant isolation test. Required for every repository method — this is the one
@@ -19,15 +20,19 @@ const url =
   'postgres://artical:change-me-locally@localhost:5432/artical';
 
 let client: postgres.Sql;
+// The repository runs as app_tenant — the API's role — so these tests exercise
+// Row-Level Security. `client` (the owner) is for fixtures and ground truth.
+let appClient: postgres.Sql;
 let repo: DrizzleAuthorRepository;
 
 beforeAll(() => {
   client = postgres(url, { max: 2, onnotice: () => {} });
-  repo = new DrizzleAuthorRepository(drizzle(client, { schema }));
+  appClient = postgres(appUrl(), { max: 2, onnotice: () => {} });
+  repo = new DrizzleAuthorRepository(drizzle(appClient, { schema }));
 });
 
 afterAll(async () => {
-  await client.end();
+  await Promise.all([client.end(), appClient.end()]);
 });
 
 describe('DrizzleAuthorRepository — tenant isolation', () => {

@@ -202,3 +202,32 @@ describe('missingToPublish', () => {
     expect(() => article.publish(NOW)).toThrow(MissingExcerptError);
   });
 });
+
+describe('forceDraft', () => {
+  it('moves a published article to draft and keeps publishedAt', () => {
+    const article = anArticle({ status: 'published', publishedAt: YESTERDAY });
+
+    article.forceDraft();
+
+    expect(article.status).toBe('draft');
+    expect(article.publishedAt).toEqual(YESTERDAY);
+  });
+
+  it('is a no-op on a draft', () => {
+    const article = anArticle();
+
+    article.forceDraft();
+
+    expect(article.status).toBe('draft');
+    expect(article.publishedAt).toBeNull();
+  });
+
+  it('lets the site republish afterwards without moving publishedAt', () => {
+    const article = anArticle({ status: 'published', publishedAt: YESTERDAY });
+    article.forceDraft();
+    article.publish(NOW);
+
+    expect(article.status).toBe('published');
+    expect(article.publishedAt).toEqual(YESTERDAY);
+  });
+});

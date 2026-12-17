@@ -4,7 +4,7 @@ import type { AuthorProfile } from '~~/types/api'
  * Proxies one author's public profile.
  *
  * Pages must not call the gateway directly — a page-level useFetch runs in the
- * browser on client-side navigation, which would ship the tenant key to every
+ * browser on client-side navigation, which would ship the API credentials to every
  * reader. See server/utils/publicApi.ts.
  */
 export default defineEventHandler(async (event): Promise<AuthorProfile> => {

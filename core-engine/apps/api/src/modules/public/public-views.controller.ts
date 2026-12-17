@@ -12,7 +12,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiHeader, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ARTICLE_VIEW_REPOSITORY,
   READERSHIP_ANALYTICS,
@@ -33,8 +33,9 @@ import {
 } from './dto/article-view.dto';
 
 /**
- * PUBLIC surface. Readers are anonymous; the only credential is the tenant key,
- * validated by Kong before this runs.
+ * PUBLIC surface. Readers are anonymous; the only credential is the site's OAuth2 access
+ * token (Hydra client-credentials, scope public.views), introspected by Oathkeeper
+ * before this runs; the tenant comes from its client id.
  *
  * Its own collection rather than a sub-resource of `/articles/:slug`, because
  * that route already matches any string and a sibling `/articles/:id/views`
@@ -43,7 +44,7 @@ import {
  * WHAT THIS COUNTER IS AND IS NOT — worth being honest about in the code, since
  * the number is shown to readers. It is an indicative popularity signal, not an
  * audited figure. The write endpoint is public and anonymous by necessity (the
- * tenant key must never reach a browser), so anyone willing to send repeated
+ * site's credentials must never reach a browser), so anyone willing to send repeated
  * requests can inflate it. The defences are proportionate, not absolute:
  *   - the client fires once per article per browser session, so ordinary
  *     refreshing does not inflate anything;
@@ -55,16 +56,12 @@ import {
  * READERSHIP ANALYTICS. After a view is counted it is also forwarded to Umami
  * (docs/proposals/dashboard-analytics-umami.md), fire-and-forget. The site's
  * Nitro route supplies the reader's IP and user agent as X-Reader-* headers;
- * they are trustworthy only because the tenant key never leaves a site's
+ * they are trustworthy only because the site's credentials never leave its
  * server. They go to Umami for geo, device and bot detection and are never
  * stored or logged here.
  */
 @ApiTags('public/views')
-@ApiHeader({
-  name: 'X-Tenant-Key',
-  description: 'Tenant API key. Validated by Kong; never reaches this service.',
-  required: true,
-})
+@ApiBearerAuth('site-token')
 @Controller('public/v1/views')
 @UseGuards(TenantContextGuard)
 export class PublicViewsController {

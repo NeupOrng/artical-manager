@@ -11,6 +11,10 @@ import type { TenantId } from '@core/shared';
  * because the username ends up in a public URL.
  */
 
+/**
+ * A role is NOT a property of the Author: Keto is the only authority for it
+ * (docs/proposals/multi-tenant-onboarding.md §4). Read it through AccessDirectory.
+ */
 export type AuthorRole = 'admin' | 'editor' | 'contributor';
 
 export interface Author {
@@ -29,7 +33,6 @@ export interface Author {
   quote: string | null;
   telegram: string | null;
   contactPublic: boolean;
-  role: AuthorRole;
   /** Resolved by the repository from `avatar_media_id`. Usually null. */
   avatarUrl: string | null;
   /**
@@ -89,7 +92,7 @@ export function normaliseUsername(value: string): string {
 /**
  * Exactly what the projection below needs — nothing more. Narrow on purpose:
  * a caller reading these columns off a join should not have to invent an `id`
- * or a `role` it does not have just to satisfy a parameter type.
+ * it does not have just to satisfy a parameter type.
  */
 export type AuthorProfileFields = Pick<
   Author,

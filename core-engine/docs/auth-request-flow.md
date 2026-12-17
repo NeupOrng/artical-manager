@@ -19,7 +19,12 @@ Oathkeeper  cookie_session authenticator → Kratos /sessions/whoami
   │         header mutator → sets X-Kratos-Identity-Id
   ▼
 NestJS  PrincipalGuard: identity → Author OR PlatformAdmin → Principal
+        (role / tier read from Keto on every request)
+        PermissionGuard: each @Require*Permission → one Keto check
 ```
+
+The **site-to-API** chain (`/public/v1`, since 2026-12-17) is separate — see
+[Public routes](#public-routes).
 
 Anything that fails validation is rejected before NestJS. By the time a request
 reaches application code, the identity header is trustworthy.
@@ -40,8 +45,12 @@ attaches a `Principal` to the request. That principal is the **only** source of
 
 | kind | carries | |
 |---|---|---|
-| `author` | `authorId`, `tenantId`, `role`, `username`, `name` | tenant-scoped |
-| `platform-admin` | `platformAdminId`, `username`, `name` | **no tenant, no role** |
+| `author` | `authorId`, `tenantId`, `role`, `username`, `name` | tenant-scoped; `role` from Keto |
+| `platform-admin` | `platformAdminId`, `username`, `name`, `tier` | **no tenant, no role**; `tier` (`super_admin`/`admin`) from Keto |
+
+A principal whose Keto role (or tier) is missing is refused with 403 `NO_ROLE`
+(`NO_PLATFORM_TIER`) — never given a default. Keto unreachable → 503
+`ACCESS_UNAVAILABLE`, never an allow.
 
 The platform variant genuinely lacks a `tenantId` property, so
 `principal.tenantId` does not typecheck until the code narrows on `kind`. With an
@@ -74,16 +83,20 @@ directly.
 - **No authentication logic in NestJS.** No Passport, no JWT verification, no
   password hashing, no session store, no cookie parsing. Kratos owns credentials;
   Oathkeeper owns validation.
-- **Roles are checked in NestJS**, not at the edge. Oathkeeper answers "who is
-  this"; `RoleGuard` answers "may they do this". Roles are RANKED:
-  `admin` > `editor` > `contributor`, so `@Roles('editor')` admits admins too.
-  Ranked rather than a set, because listing every acceptable role at every
-  endpoint means a role added later is missing from the ones you overlook — and
-  those fail closed and silently.
-- **A platform admin fails every tenant-role check**, and that is correct. They are
-  not a fourth rung on the ladder; `@PlatformAdminOnly()` is a separate decorator.
-  Admitting them "because they're the super admin" is the cross-tenant access
-  root `CLAUDE.md` §1 rules out.
+- **Permissions are decided by Keto, asked from NestJS** (since 2026-12-17).
+  Oathkeeper answers "who is this"; `PermissionGuard` asks Keto "may they do
+  this" — one check per annotation on the route, all of which must pass. Name a
+  **permission**, never a role: the role → permission mapping lives once, in
+  `infrastructure/ory/keto/namespaces.keto.ts`.
+  - `@RequirePermission(p)` — a tenant author, on their own site (`Tenant#p`).
+  - `@RequirePlatformPermission(p)` — an operator, on `Platform:main`.
+  - `@RequireSitePermission(p, 'tenantId')` — an operator, on the site named in
+    the route param (must be a UUID). Super-admin-only actions (oversight,
+    moderation) are site permissions that only `super_admins` reach in the model.
+- **A platform admin fails every tenant-author check**, and an author fails every
+  operator check — the guard refuses the wrong principal kind before asking Keto.
+  Operators reach a site only through `/admin/v1/platform/...` routes that name
+  it, never through a session-scoped route.
 - **An unknown identity is 403, not auto-provisioned.** A valid Kratos session with
   no matching row means someone got an identity without being assigned to a
   tenant. Do not create the Author on the fly — that would silently grant access.
@@ -110,18 +123,30 @@ impersonation of any author in any tenant.
 
 - `openid-connect` is a Kong **Enterprise** plugin and is not available. Do not
   write gateway config that assumes it.
-- Hydra and Keto are **deployed and migrated but not in the request path** (revised
-  2026-08-08). When a non-browser API client appears, the migration is: enable
-  `oauth2_introspection` in `oathkeeper.yml` — it is already written there at
-  `enabled: false` — and switch the `admin-api` rule's authenticator. NestJS does
-  not change; it still reads one header. See
-  `../../infrastructure/ory/{hydra,keto}/README.md`.
+- Hydra is **not** in the backoffice login path: authors and operators log in
+  with a first-party Kratos session. Hydra issues only site-to-API tokens.
 
 ## Public routes
 
-`/public/v1/*` has no Oathkeeper rule. Kong applies TLS, rate limiting, caching, and
-tenant API key → consumer mapping. These handlers must never see or use
-`X-Kratos-Identity-Id`.
+Since 2026-12-17 the caller is a **site's server** holding a Hydra access
+token (OAuth2 client-credentials; one client per site):
+
+```
+site server ── POST /oauth2/token (Basic client_id:secret) ──► Kong ──► Hydra public
+site server ── GET /public/v1/... (Bearer) ──► Kong ──► Oathkeeper ──► NestJS
+                Kong strips X-OAuth-Client-Id / X-Kratos-Identity-Id,
+                rate-limits per token, caches per token (vary Authorization)
+                Oathkeeper oauth2_introspection → Hydra admin; scope
+                public.read (GET) / public.views (POST /views); sets
+                X-OAuth-Client-Id = the token's client id
+                TenantContextGuard: client id → tenants.hydra_client_id
+```
+
+The tenant id is never in the token; the client id resolves it per request, so
+detaching a client takes effect at once. Regenerating a site's secret revokes
+its tokens; Oathkeeper's introspection cache and Kong's response cache can serve
+an already-validated token for up to 60 s more. These handlers must never see
+or use `X-Kratos-Identity-Id`.
 
 ## Related
 

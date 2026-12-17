@@ -1,0 +1,8 @@
+meta { name: Moderation - soft-delete an article, type: http, seq: 5 }
+delete { url: {{adminBase}}/platform/tenants/{{tenantId}}/articles/{{oversightArticleId}}, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission site.moderate on :tenantId: tier super_admin only. 204.
+  Forces it to draft in the same write; idempotent; records deletedByPlatformAdminId.
+  Changes real data.
+}

@@ -1,5 +1,5 @@
 import { Controller, Get, Inject, Param, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiTags, ApiOkResponse, ApiHeader, ApiNotFoundResponse } from '@nestjs/swagger';
+import { ApiOperation, ApiTags, ApiOkResponse, ApiBearerAuth, ApiNotFoundResponse } from '@nestjs/swagger';
 import {
   CATEGORY_REPOSITORY,
   CategoryNotFoundError,
@@ -25,11 +25,7 @@ const MAX_SLUG = 120;
  * `resolveSlug()` both filter `deleted_at IS NULL`.
  */
 @ApiTags('public/categories')
-@ApiHeader({
-  name: 'X-Tenant-Key',
-  description: 'Tenant API key. Validated by Kong; never reaches this service.',
-  required: true,
-})
+@ApiBearerAuth('site-token')
 @Controller('public/v1/categories')
 @UseGuards(TenantContextGuard)
 export class PublicCategoriesController {

@@ -1,0 +1,11 @@
+meta { name: Edit a site, type: http, seq: 2 }
+patch { url: {{adminBase}}/platform/tenants/{{tenantId}}, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "name": "Technology Site", "nicheLabel": "Technology" }
+}
+docs {
+  Permission site.edit_domain on :tenantId (operator tier admin or super_admin).
+  All fields optional: name, nicheLabel, domain. Returns TenantAdminDto.
+  404 TENANT_NOT_FOUND, 409 TENANT_DOMAIN_TAKEN, 422 TENANT_DOMAIN_INVALID.
+}

@@ -4,7 +4,14 @@ import { z } from 'zod';
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
-  DATABASE_URL: z.string().url(),
+  /**
+   * The runtime connects as the RLS-bound `app_tenant` role, plus `app_system`
+   * for the few documented cross-tenant reads. NOT the migration user
+   * (`DATABASE_URL`), which owns the tables and would bypass Row-Level
+   * Security. See core-engine/docs/tenant-isolation.md.
+   */
+  APP_DATABASE_URL: z.string().url(),
+  SYSTEM_DATABASE_URL: z.string().url(),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(5),
 
   // No Redis here: there is no queue. Background work is polled from Postgres.

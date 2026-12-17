@@ -2,12 +2,9 @@
 import type { AnalyticsRange } from '~/types/api'
 
 /**
- * The dashboard. Two genuinely different screens behind one route, chosen by
- * principal kind.
- *
- * Branching on `kind` rather than one layout with blanks: a platform admin has
- * no articles, and a "0 published" tile would state something false. The
- * correct answer is that the question does not apply to them.
+ * The site dashboard, for authors. A platform admin has no articles, and a
+ * "0 published" tile would state something false, so they are sent to /sites
+ * (their list of sites) instead.
  *
  * For authors the page answers, top to bottom: how is it reading (figures and
  * the daily chart), what is reading (articles, sections, sources), and what is
@@ -17,6 +14,11 @@ import type { AnalyticsRange } from '~/types/api'
  */
 const route = useRoute()
 const router = useRouter()
+
+// Operators have no site dashboard: their landing page is the Sites list.
+const { data: me } = await useMe()
+if (me.value?.kind === 'platform-admin') await navigateTo('/sites', { replace: true })
+
 const { data: dashboard, error, status, refresh } = await useDashboard()
 const { relative, absolute } = useRelativeTime()
 
@@ -340,92 +342,9 @@ useHead({ title: 'Dashboard · Artical' })
       </section>
     </template>
 
-    <!-- ──────────────────────────── Platform admin ───────────────────────── -->
-    <template v-else-if="dashboard?.kind === 'platform-admin'">
-      <h1 class="text-xl font-semibold">
-        Sites
-      </h1>
-      <p class="mt-1 text-[0.8125rem] text-fg-muted">
-        Every publication on this installation.
-      </p>
-
-      <dl class="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border">
-        <StatFigure class="bg-panel" label="Sites" :value="dashboard.tenantCount" />
-        <StatFigure
-          class="bg-panel"
-          label="Authors"
-          :value="dashboard.authorCount"
-          hint="Across all sites"
-        />
-      </dl>
-
-      <div class="mt-8 overflow-x-auto rounded-lg border border-border bg-panel">
-        <table class="w-full min-w-3xl border-collapse text-[0.8125rem]">
-          <thead>
-            <tr class="border-b border-border text-fg-muted">
-              <th scope="col" class="px-4 py-2.5 text-start font-medium">Site</th>
-              <th scope="col" class="px-4 py-2.5 text-start font-medium">Domain</th>
-              <th scope="col" class="px-4 py-2.5 text-end font-medium">Authors</th>
-              <th scope="col" class="px-4 py-2.5 text-end font-medium">Published</th>
-              <th scope="col" class="px-4 py-2.5 text-end font-medium">Drafts</th>
-              <th scope="col" class="px-4 py-2.5 text-end font-medium">Views · 30 days</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="tenant in dashboard.tenants"
-              :key="tenant.id"
-              class="border-b border-border transition-colors last:border-b-0 hover:bg-bg-subtle"
-            >
-              <td class="px-4 py-2.5">
-                <span class="flex items-center gap-2 font-medium">
-                  <AppIcon name="site" :size="14" class="text-fg-subtle" />
-                  {{ tenant.name }}
-                </span>
-                <span class="mt-0.5 block ps-6 text-xs text-fg-subtle">{{ tenant.nicheLabel }}</span>
-              </td>
-              <!-- A domain is an identifier. Mono, and linked out, because the
-                   one thing an operator actually does with it is go look. -->
-              <td class="px-4 py-2.5">
-                <a
-                  :href="`http://${tenant.domain}`"
-                  target="_blank"
-                  rel="noopener"
-                  class="inline-flex items-center gap-1.5 font-mono text-xs text-fg-muted underline-offset-2 hover:text-accent hover:underline"
-                >
-                  {{ tenant.domain }}
-                  <AppIcon name="external" :size="12" />
-                </a>
-              </td>
-              <td class="tnum px-4 py-2.5 text-end text-fg-muted">{{ tenant.authorCount }}</td>
-              <td class="tnum px-4 py-2.5 text-end">{{ tenant.publishedCount }}</td>
-              <td class="tnum px-4 py-2.5 text-end text-fg-muted">{{ tenant.draftCount }}</td>
-              <!-- An aggregate like the counts beside it. A dash, not zero, when
-                   analytics is not set up — "unknown" must not read as "none". -->
-              <td
-                class="tnum px-4 py-2.5 text-end"
-                :title="tenant.views30d === null ? 'View analytics are not set up for this site, or are unavailable' : undefined"
-              >
-                {{ tenant.views30d === null ? '—' : tenant.views30d.toLocaleString() }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!--
-        States the boundary rather than leaving it looking like missing
-        functionality. Counts without titles is the isolation rule working.
-      -->
-      <p class="mt-4 max-w-prose text-xs text-fg-subtle">
-        Platform accounts manage sites and their authors. They have no access to
-        any site's articles, which is why only counts appear here.
-      </p>
-    </template>
-
     <!--
       Fallback. Without it this page can render NOTHING: the branches above cover
-      pending, error, author and platform-admin, and any other combination — data
+      pending, error and author, and any other combination — data
       resolved but null, or a `kind` this build does not know — falls through to
       an empty <div> and a blank screen with no console error to explain it.
       A page that can render nothing eventually will.

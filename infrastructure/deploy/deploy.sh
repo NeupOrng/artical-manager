@@ -56,8 +56,18 @@ dc run --rm db-init
 step "migrating"
 dc run --rm ops
 
+# Keto before any seed: seeds write role tuples, and Keto is the permission
+# authority (decided 2026-12-17). keto-migrate runs as its dependency.
+step "permission store (keto)"
+dc up -d --wait keto
+
 step "site tenants (idempotent)"
 dc run --rm ops pnpm run db:seed:tenants
+
+# Copies roles that predate Keto. Idempotent, and a no-op once done — but it
+# MUST have run here before the release that drops authors.role.
+step "keto backfill (idempotent)"
+dc run --rm ops pnpm run keto:backfill
 
 step "starting the stack"
 dc up -d --remove-orphans --wait

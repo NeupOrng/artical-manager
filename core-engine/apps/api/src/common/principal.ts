@@ -1,5 +1,5 @@
 import type { TenantId } from '@core/shared';
-import type { AuthorRole } from '@core/author';
+import type { AuthorRole, PlatformTier } from '@core/author';
 
 /**
  * Who is making this request, resolved per request by PrincipalGuard.
@@ -31,6 +31,12 @@ export interface AuthorPrincipal {
    * tenant from a body, query, path, or header — docs/tenant-isolation.md.
    */
   tenantId: TenantId;
+  /**
+   * Read from KETO on every request (decided 2026-12-17) — never from the row,
+   * never from a token — so a role change takes effect on the next request.
+   * Display and scoping only (/me, the dashboard's "mine" scope): permission
+   * decisions go through PermissionChecker, which asks Keto itself.
+   */
   role: AuthorRole;
   /** Null only on rows predating the profile feature. */
   username: string | null;
@@ -42,7 +48,9 @@ export interface PlatformAdminPrincipal {
   platformAdminId: string;
   username: string;
   name: string;
-  // Deliberately no tenantId and no role. See above.
+  /** From Keto (Platform:main#super_admins | #admins), per request. */
+  tier: PlatformTier;
+  // Deliberately no tenantId. See above.
 }
 
 export type Principal = AuthorPrincipal | PlatformAdminPrincipal;

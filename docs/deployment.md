@@ -45,8 +45,10 @@ Measured memory of the whole VPS stack: **~660 MB** (+~30 MB cloudflared).
 | Media + backups | Cloudflare R2 | free under 10 GB |
 | Ingress | Cloudflare Tunnel | free |
 
-**Not running:** MinIO and the mail catcher (dev only), Hydra and Keto
-(configured, compose profile `ory-extra` — root `CLAUDE.md` §2).
+**Not running:** MinIO and the mail catcher (dev only). Hydra (site API
+tokens) and Keto (roles and permissions) **do** run since 2026-12-17 — their
+memory on the 2 GB VPS has not been measured yet; check `docker stats` after
+the first deploy with them.
 
 ## 2. Pick the hostnames
 
@@ -215,8 +217,15 @@ Notes:
 - `ADMIN_ORIGIN` — `https://ADMIN`. `TECH_SITE_DOMAIN` / `GAMING_SITE_DOMAIN`
   — bare hostnames, no `https://`.
 - `MEDIA_PUBLIC_BASE_URL` — `https://MEDIA`, no bucket name after it.
-- `TECH_TENANT_KEY` / `GAMING_TENANT_KEY` — the same values go into the sites'
-  Workers in §6.
+- `TECH_SITE_CLIENT_SECRET` / `GAMING_SITE_CLIENT_SECRET` — the two bootstrap
+  sites' Hydra client secrets (clients `site-technology` / `site-gaming`,
+  created by the deploy's tenant seed). The same values go into the sites'
+  Workers in §6. Sites created later from the backoffice get theirs there.
+- `HYDRA_ISSUER_URL` — `https://API/` (trailing slash). Tokens are issued at
+  `https://API/oauth2/token`.
+- `DB_APP_PASSWORD` / `DB_SYSTEM_PASSWORD` — passwords of the API's runtime
+  Postgres roles (`app_tenant`, `app_system`; Row-Level Security). Migrate sets
+  them on every deploy, so they may be rotated by changing them here.
 - `KRATOS_CIPHER_SECRET` — **exactly 32 characters** (`… | cut -c1-32`), not
   40: Kratos refuses to start with a longer one, and prints the rejected value
   in its log. It can never change once Kratos has encrypted anything.
@@ -270,7 +279,8 @@ Secrets** (*Secret* where marked), then redeploy once:
 | Name | Value |
 |---|---|
 | `NUXT_API_BASE_URL` | `https://API` |
-| `NUXT_TENANT_KEY` *(secret)* | `TECH_TENANT_KEY` from the VPS `.env` |
+| `NUXT_API_CLIENT_ID` | `site-technology` (gaming: `site-gaming`) |
+| `NUXT_API_CLIENT_SECRET` *(secret)* | `TECH_SITE_CLIENT_SECRET` from the VPS `.env` |
 | `NUXT_PUBLIC_SITE_URL` | `https://TECH` |
 | `NUXT_PUBLIC_SITE_NAME` | the site's display name |
 | `NUXT_REVALIDATE_SECRET` *(secret)* | a fresh secret — only used once cache revalidation exists (§10) |
@@ -343,7 +353,8 @@ Settings → Environments → `production`.
 | `VPS_SSH_KEY` | private half of a key **used only by GitHub**, its public half in `deploy`'s `authorized_keys` — revocable without locking you out |
 | `CLOUDFLARE_API_TOKEN` | API token, template *Edit Cloudflare Workers*, this account and zone only |
 | `POSTGRES_PASSWORD`, `KRATOS_CIPHER_SECRET` | **copied from the server's existing `.env`** — never newly generated after the first deploy |
-| `KRATOS_COOKIE_SECRET`, `HYDRA_SYSTEM_SECRET`, `UMAMI_APP_SECRET`, `UMAMI_ADMIN_PASSWORD`, `TECH_TENANT_KEY`, `GAMING_TENANT_KEY` | from the existing `.env` (changing the cookie secret logs everyone out; the tenant keys must match the sites' Workers) |
+| `KRATOS_COOKIE_SECRET`, `HYDRA_SYSTEM_SECRET`, `UMAMI_APP_SECRET`, `UMAMI_ADMIN_PASSWORD`, `TECH_SITE_CLIENT_SECRET`, `GAMING_SITE_CLIENT_SECRET`, `DB_APP_PASSWORD`, `DB_SYSTEM_PASSWORD` | from the existing `.env` (changing the cookie secret logs everyone out; the site client secrets must match the sites' Workers) |
+| `HYDRA_ISSUER_URL` *(variable)* | `https://API/` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | §3.3 |
 | `CLOUDFLARE_TUNNEL_TOKEN` | §3.4 |
 | `KRATOS_SMTP_URI` | §5.7 |
@@ -432,7 +443,9 @@ Read these before launch; none blocks the first deploy.
 | Login page renders, submitting goes nowhere | `ADMIN_ORIGIN` must exactly match the backoffice URL; check `docker compose ... logs ory-config` |
 | Upload fails in the browser | R2 CORS rule (§3.1) must list `https://ADMIN` |
 | Images 404 on the site | `MEDIA_PUBLIC_BASE_URL` must be the custom domain with no bucket segment |
-| Site pages 401/500 | Worker `NUXT_TENANT_KEY` must equal the VPS `TECH_TENANT_KEY` / `GAMING_TENANT_KEY` |
+| Site pages 401/500 | Worker `NUXT_API_CLIENT_SECRET` must equal the VPS `TECH_SITE_CLIENT_SECRET` / `GAMING_SITE_CLIENT_SECRET` (or the secret regenerated in the backoffice) |
+| Backoffice 503 `ACCESS_UNAVAILABLE` | Keto is down: `docker compose ... logs keto` |
+| Everyone 403 `NO_ROLE` after a deploy | `keto:backfill` did not run, or Keto's database was reset |
 | A container restarts | `docker compose ... logs <service> --tail 100` |
 
 `docker compose ...` above always means:

@@ -216,7 +216,7 @@ export class DashboardController {
 }
 
 /** Wire shape: ISO strings, and the cause of an outage stays in the log. */
-function toAnalyticsDto(a: DashboardAnalytics): DashboardAnalyticsDto {
+export function toAnalyticsDto(a: DashboardAnalytics): DashboardAnalyticsDto {
   const r = a.readership;
   const span = (t: { from: Date, to: Date }) => ({ from: t.from.toISOString(), to: t.to.toISOString() });
 

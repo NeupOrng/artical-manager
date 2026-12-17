@@ -1,30 +1,53 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
-import { DATABASE, type Database, tenants, authors, articles } from '@core/database';
+import { eq, isNull, sql } from 'drizzle-orm';
+import {
+  DATABASE,
+  SYSTEM_DATABASE,
+  type Database,
+  tenants,
+  authors,
+  articles,
+  withTenant,
+} from '@core/database';
 import { asTenantId, type TenantId } from '@core/shared';
 import type { Tenant } from '../domain/tenant';
+import { DomainTakenError, TenantNotFoundError } from '../domain/errors';
 import type { TenantRepository, TenantWithStats } from '../application/ports';
 
 @Injectable()
 export class DrizzleTenantRepository implements TenantRepository {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(SYSTEM_DATABASE) private readonly systemDb: Database,
+  ) {}
 
   async findById(tenantId: TenantId): Promise<Tenant | null> {
-    const [row] = await this.db
-      .select()
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-      .limit(1);
+    return withTenant(this.db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
 
-    if (!row) return null;
+      if (!row) return null;
 
-    return {
-      id: asTenantId(row.id),
-      name: row.name,
-      domain: row.domain,
-      nicheLabel: row.nicheLabel,
-      umamiWebsiteId: row.umamiWebsiteId,
-    };
+      return {
+        id: asTenantId(row.id),
+        name: row.name,
+        domain: row.domain,
+        nicheLabel: row.nicheLabel,
+        umamiWebsiteId: row.umamiWebsiteId,
+        hydraClientId: row.hydraClientId,
+      };
+    });
+  }
+
+  async findByClientId(clientId: string): Promise<Tenant | null> {
+    const rows = await this.db.execute<{ id: string | null }>(
+      sql`select resolve_tenant_by_client(${clientId}) as id`,
+    );
+    const id = rows[0]?.id;
+    return id ? this.findById(asTenantId(id)) : null;
   }
 
   async listAllWithStats(): Promise<TenantWithStats[]> {
@@ -46,19 +69,22 @@ export class DrizzleTenantRepository implements TenantRepository {
     //
     // AGGREGATES ONLY. No titles, no slugs, no excerpts — see the port for why
     // that boundary is the design rather than an omission.
+    // SYSTEM_DATABASE: platform aggregates across every tenant; there is no
+    // tenant to scope by. app_system bypasses RLS; see database.module.ts.
     const [tenantRows, authorCounts, articleCounts] = await Promise.all([
-      this.db
+      this.systemDb
         .select({
           id: tenants.id,
           name: tenants.name,
           domain: tenants.domain,
           nicheLabel: tenants.nicheLabel,
           umamiWebsiteId: tenants.umamiWebsiteId,
+          hydraClientId: tenants.hydraClientId,
         })
         .from(tenants)
         .orderBy(tenants.name),
 
-      this.db
+      this.systemDb
         .select({
           tenantId: authors.tenantId,
           count: sql<number>`count(*)::int`,
@@ -66,13 +92,14 @@ export class DrizzleTenantRepository implements TenantRepository {
         .from(authors)
         .groupBy(authors.tenantId),
 
-      this.db
+      this.systemDb
         .select({
           tenantId: articles.tenantId,
           status: articles.status,
           count: sql<number>`count(*)::int`,
         })
         .from(articles)
+        .where(isNull(articles.deletedAt))
         .groupBy(articles.tenantId, articles.status),
     ]);
 
@@ -97,6 +124,61 @@ export class DrizzleTenantRepository implements TenantRepository {
       publishedCount: articlesByTenantStatus.get(`${row.id}:published`) ?? 0,
       draftCount: articlesByTenantStatus.get(`${row.id}:draft`) ?? 0,
       umamiWebsiteId: row.umamiWebsiteId,
+      hydraClientId: row.hydraClientId,
     }));
   }
+
+  async create(tenant: { id: TenantId; name: string; domain: string; nicheLabel: string }): Promise<void> {
+    try {
+      await withTenant(this.db, tenant.id, async (tx) => {
+        await tx.insert(tenants).values(tenant);
+      });
+    }
+    catch (error) {
+      throw translateDomainConflict(error, tenant.domain);
+    }
+  }
+
+  async update(
+    tenantId: TenantId,
+    changes: { name?: string; domain?: string; nicheLabel?: string },
+  ): Promise<void> {
+    let updated: { id: string }[];
+    try {
+      updated = await withTenant(this.db, tenantId, tx =>
+        tx
+          .update(tenants)
+          .set({ ...changes, updatedAt: new Date() })
+          .where(eq(tenants.id, tenantId))
+          .returning({ id: tenants.id }),
+      );
+    }
+    catch (error) {
+      throw translateDomainConflict(error, changes.domain ?? '');
+    }
+    if (updated.length === 0) throw new TenantNotFoundError(tenantId);
+  }
+
+  async setHydraClientId(tenantId: TenantId, clientId: string | null): Promise<void> {
+    const updated = await withTenant(this.db, tenantId, tx =>
+      tx
+        .update(tenants)
+        .set({ hydraClientId: clientId, updatedAt: new Date() })
+        .where(eq(tenants.id, tenantId))
+        .returning({ id: tenants.id }),
+    );
+    if (updated.length === 0) throw new TenantNotFoundError(tenantId);
+  }
+}
+
+/** Postgres 23505 on the domain constraint → DomainTakenError; anything else is returned as-is. */
+function translateDomainConflict(error: unknown, domain: string): unknown {
+  for (let e: unknown = error, depth = 0; e && depth < 3; depth++) {
+    const err = e as { code?: string; constraint_name?: string; cause?: unknown };
+    if (err.code === '23505' && err.constraint_name === 'tenants_domain_unique') {
+      return new DomainTakenError(domain);
+    }
+    e = err.cause;
+  }
+  return error;
 }

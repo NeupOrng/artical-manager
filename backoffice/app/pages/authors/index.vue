@@ -73,7 +73,8 @@ function say(kind: 'ok' | 'error', text: string) {
 const ROLES: { value: AuthorRole, label: string, hint: string }[] = [
   { value: 'contributor', label: 'Contributor', hint: 'Writes drafts; cannot publish.' },
   { value: 'editor', label: 'Editor', hint: 'Publishes, and owns the sections.' },
-  { value: 'admin', label: 'Admin', hint: 'All of the above, plus managing people.' },
+  // No 'admin': the site's one admin is appointed by a platform operator, and
+  // the API refuses it here (ADMIN_ROLE_NOT_ASSIGNABLE).
 ]
 
 const inviting = ref(false)
@@ -412,8 +413,15 @@ useHead({ title: 'Authors' })
             imply a permission the operator could be granted.
           -->
           <div v-if="!isPlatform" class="flex flex-wrap items-center gap-2">
+            <p
+              v-if="author.role === 'admin'"
+              class="max-w-56 text-xs text-muted"
+            >
+              <span class="font-medium">Admin.</span>
+              The site admin is appointed by a platform operator.
+            </p>
             <select
-              v-if="mayUpdate && author.status !== 'deactivated'"
+              v-else-if="mayUpdate && author.status !== 'deactivated'"
               :value="author.role"
               :disabled="busyId === author.id"
               class="rounded-md border border-border bg-surface px-2 py-1 text-sm"

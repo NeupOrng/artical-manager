@@ -31,9 +31,11 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     // SERVER ONLY. Anything outside `public` never reaches the browser — and
-    // the tenant key must never reach the browser, or it is published.
+    // the API client secret must never reach the browser, or it is published.
     apiBaseUrl: '',
-    tenantKey: '',
+    // Hydra OAuth2 client (client-credentials). NUXT_API_CLIENT_ID / _SECRET.
+    apiClientId: '',
+    apiClientSecret: '',
     revalidateSecret: '',
     public: {
       siteUrl: '',

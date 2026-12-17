@@ -1,0 +1,14 @@
+meta { name: Refusal - appoint admin with both authorId and invite, type: http, seq: 6 }
+post { url: {{adminBase}}/platform/tenants/{{tenantId}}/admin, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "authorId": "{{siteAuthorId}}", "invite": { "username": "x-person", "name": "X", "email": "x@example.com" } }
+}
+docs {
+  Expect 400: exactly one of authorId or invite.
+}
+tests {
+  test("both authorId and invite is a 400", function () {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

@@ -99,7 +99,17 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://${DB_USER:-${POSTGRES_USER}}:${DB_PASSWORD:-${POSTGRES_PASSWORD}}@${DB_HOST:-postgres}:5432/${DB_NAME:-${POSTGRES_DB}}?sslmode=${DB_SSLMODE:-disable}
+      # migrate sets the runtime roles' passwords from these (migrate.ts).
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD}
+      DB_SYSTEM_PASSWORD: ${DB_SYSTEM_PASSWORD:?set DB_SYSTEM_PASSWORD}
       KRATOS_ADMIN_URL: http://kratos:4434
+      # Seeds and keto:backfill write role tuples.
+      KETO_READ_URL: http://keto:4466
+      KETO_WRITE_URL: http://keto:4467
+      # db:seed:tenants creates the two sites' Hydra clients.
+      HYDRA_ADMIN_URL: http://hydra:4445
+      TECH_SITE_CLIENT_SECRET: ${TECH_SITE_CLIENT_SECRET:?set TECH_SITE_CLIENT_SECRET}
+      GAMING_SITE_CLIENT_SECRET: ${GAMING_SITE_CLIENT_SECRET:?set GAMING_SITE_CLIENT_SECRET}
       UMAMI_URL: http://umami:3000
       TECH_SITE_DOMAIN: ${TECH_SITE_DOMAIN:?set TECH_SITE_DOMAIN, e.g. tech.<domain>}
       GAMING_SITE_DOMAIN: ${GAMING_SITE_DOMAIN:?set GAMING_SITE_DOMAIN, e.g. gaming.<domain>}
@@ -161,6 +171,31 @@ services:
     volumes: !override
       - ory-rendered:/etc/config:ro
 
+  # Keto and Hydra run in production since 2026-12-17 (Keto: permission
+  # authority; Hydra: site-to-API tokens). Internal only — Keto's write api and
+  # Hydra's admin api can each grant anything to anyone.
+  keto-migrate:
+    logging: *logging
+
+  keto:
+    ports: !reset []
+    logging: *logging
+
+  hydra-migrate:
+    logging: *logging
+
+  hydra:
+    ports: !reset []
+    logging: *logging
+    environment:
+      # Tokens are issued at the public gateway origin; must match what sites
+      # are told the token endpoint is.
+      URLS_SELF_ISSUER: ${HYDRA_ISSUER_URL:?set HYDRA_ISSUER_URL, e.g. https://api.<domain>/}
+    # Without --dev: production refuses plain-http issuers and insecure
+    # defaults. TLS is terminated by Cloudflare, so Hydra itself serves http
+    # behind the tunnel — the issuer is what must be https.
+    command: serve all --config /etc/config/hydra/hydra.yml
+
   kong-config:
     logging: *logging
 
@@ -211,7 +246,10 @@ services:
       PGHOST: postgres
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      BACKUP_DATABASES: ${POSTGRES_DB} kratos umami
+      # keto holds every role and operator tier, hydra every site's API client
+      # (both authoritative since 2026-12-17) — losing either locks people or
+      # sites out, so both are backed up with the content.
+      BACKUP_DATABASES: ${POSTGRES_DB} kratos umami keto hydra
       BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-19}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-${S3_ENDPOINT}}

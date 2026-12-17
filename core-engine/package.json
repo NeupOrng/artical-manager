@@ -30,6 +30,7 @@
     "db:seed:authors": "tsx libs/database/src/seed/authors.ts",
     "analytics:provision": "tsx libs/database/src/seed/analytics.ts",
     "db:seed:views": "tsx libs/database/src/seed/views.ts",
+    "keto:backfill": "tsx libs/database/src/seed/keto-backfill.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {

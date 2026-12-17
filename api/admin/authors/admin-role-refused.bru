@@ -1,0 +1,16 @@
+meta { name: Refusal - a site admin granting the admin role, type: http, seq: 3 }
+post { url: {{adminBase}}/authors, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "username": "would-be-admin", "name": "Would Be Admin", "email": "wba@example.com", "role": "admin" }
+}
+docs {
+  Expect 403 ADMIN_ROLE_NOT_ASSIGNABLE. A site has one admin, appointed only by a
+  platform operator. Run with a site admin session.
+}
+tests {
+  test("site cannot grant admin", function () {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().error.code).to.equal("ADMIN_ROLE_NOT_ASSIGNABLE");
+  });
+}

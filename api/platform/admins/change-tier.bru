@@ -1,0 +1,11 @@
+meta { name: Change an operator's tier, type: http, seq: 3 }
+patch { url: {{adminBase}}/platform/admins/{{platformAdminId}}, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "tier": "super_admin" }
+}
+docs {
+  Permission platform.manage_platform_admins: tier super_admin only.
+  Set platformAdminId from the list. 403 PLATFORM_ADMIN_SELF_MODIFICATION for your
+  own account, 409 LAST_SUPER_ADMIN, 404 PLATFORM_ADMIN_NOT_FOUND.
+}

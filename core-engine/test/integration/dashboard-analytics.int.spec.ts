@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import postgres from 'postgres';
 import { asTenantId } from '@core/shared';
 import { UmamiReadershipAnalytics } from '@core/article/infrastructure/umami-readership.analytics';
-import { api, signIn, SEED } from './helpers/session';
+import { api, publicApi, signIn, SEED } from './helpers/session';
 
 /**
  * Dashboard analytics through the real gateway, plus a contract test of the
@@ -208,7 +208,6 @@ describe('Umami adapter contract (pinned image)', () => {
 
 describe('recording survives an analytics outage', () => {
   it.skipIf(!process.env.RUN_OUTAGE_TESTS)('POST /public/v1/views is still 200, and fast, with Umami stopped', async () => {
-    const key = process.env.TECH_TENANT_KEY!;
     const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
     const [article] = await sql<{ id: string }[]>`
       select id from articles where tenant_id = ${SEED.techTenantId} and status = 'published' limit 1`;
@@ -217,9 +216,9 @@ describe('recording survives an analytics outage', () => {
     execSync('docker stop artical-umami-1', { stdio: 'ignore' });
     try {
       const t0 = Date.now();
-      const res = await api('/public/v1/views', {
+      const res = await publicApi('technology', '/views', {
         method: 'POST',
-        headers: { 'X-Tenant-Key': key, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ articleId: article!.id }),
       });
       expect(res.status).toBe(200);

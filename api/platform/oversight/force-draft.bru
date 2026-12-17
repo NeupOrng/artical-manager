@@ -1,0 +1,7 @@
+meta { name: Moderation - force an article to draft, type: http, seq: 4 }
+post { url: {{adminBase}}/platform/tenants/{{tenantId}}/articles/{{oversightArticleId}}/force-draft, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission site.moderate on :tenantId: tier super_admin only. 204.
+  Status only, never content. Idempotent on a draft. Changes real data.
+}

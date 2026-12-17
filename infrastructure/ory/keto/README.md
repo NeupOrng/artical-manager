@@ -1,48 +1,35 @@
-# Keto — deployed, not the authority
+# Keto — the permission authority
 
-Decided 2026-08-07. Running and migrated, but **`RoleGuard` in NestJS reads
-`authors.role`**, not Keto.
+Since 2026-12-17 (reversing 2026-08-07). Every author role and every operator
+tier lives here as a relation tuple, and every protected admin action is one
+Keto check. Postgres no longer holds roles (`authors.role` is deprecated and
+dropped next release).
 
-## Why permissions are not in Keto yet
+## The model — `namespaces.keto.ts` (OPL)
 
-Keto answers relationship questions: *is this user an editor of that specific
-article, via membership in that group, which was granted by that other group?*
-That is a graph, and Keto is very good at graphs.
+```
+Platform:main   super_admins, admins          → operate, manage_platform_admins, oversee_content
+Tenant:<id>     platform → Platform:main
+                admin (exactly one), editors, contributors
+                → authors_*, articles_*, categories_*, settings_manage
+                → edit_domain, appoint_admin, manage_credentials   (any operator, via platform)
+                → oversee, moderate                                 (super admins only)
+```
 
-The actual permission model here is:
+Subjects are subject sets with an empty relation: `Author:<authors.id>`,
+`PlatformAdmin:<platform_admins.id>`. `permissions.spec.ts` in libs/author fails
+if the API's permission list drifts from this file.
 
-- does the principal's `tenant_id` match the row's `tenant_id`, and
-- is their role one of `admin` > `editor` > `contributor`
+## Rules that are easy to get wrong
 
-That is two comparisons against a row already loaded to resolve the principal. It
-is a guard, not a graph.
+- **Keto v0.12 applies a PATCH's inserts before its deletes.** `[delete T,
+  insert T]` ends with T deleted, returns 204 and raises nothing. `KetoClient.patch`
+  drops such cancelled deletes; anything writing tuples by hand must too.
+- **One admin per site** is enforced by the writer, not the model: appointing an
+  admin is one PATCH that demotes the previous admin to editor.
+- **Fail closed.** No role → 403 `NO_ROLE`. Keto down → 503 `ACCESS_UNAVAILABLE`.
+- **Back it up.** Its database is now authoritative (nightly backup includes `keto`).
+- `task keto:backfill` copies pre-Keto roles from `authors.role`. Idempotent;
+  must run in every environment before `authors.role` is dropped.
 
-Making Keto the authority today would add a network round trip to the hot path of
-every admin request, and — worse — create **two sources of truth for one fact**.
-The role would live in `authors.role` *and* in a Keto tuple, and they would drift
-the first time a role changed during a failed request. Debugging "the UI says
-editor but the API says contributor" across two datastores is a genuinely bad
-afternoon.
-
-## When to switch
-
-The trigger is permissions becoming *relational* — any of:
-
-- per-article collaborators ("Sam can edit this one piece")
-- editorial groups or desks that own a set of categories
-- delegation, where an author grants someone else access to their own work
-- cross-tenant roles of any kind
-
-At that point `authors.role` stops being expressive enough and the network hop
-starts paying for itself.
-
-## The namespaces
-
-`keto.yml` declares `Tenant`, `Article`, and `Platform` so the ids are stable
-before any tuple exists. Namespace ids are part of the storage layout — choosing
-them now costs nothing and renumbering later means a migration.
-
-There is intentionally **no `namespaces.keto.ts` permission DSL** in this
-directory. Writing a relation model that nothing evaluates would be a fiction
-that drifts silently from the guard that actually runs. It gets written in the
-same change that first calls Keto's check API.
+Ports: read 4466, write 4467 — both internal only, never routed by Kong.

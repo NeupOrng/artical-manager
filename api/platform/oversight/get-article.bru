@@ -1,0 +1,8 @@
+meta { name: Oversight - one article in full, type: http, seq: 2 }
+get { url: {{adminBase}}/platform/tenants/{{tenantId}}/articles/{{oversightArticleId}}, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission site.oversee on :tenantId: tier super_admin only.
+  Includes content, deletedAt, deleted, deletedByPlatformAdminId.
+  404 ARTICLE_NOT_FOUND for an unknown article or one on another site.
+}

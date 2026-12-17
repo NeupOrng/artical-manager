@@ -1,0 +1,13 @@
+meta { name: Appoint a site admin (existing author), type: http, seq: 4 }
+post { url: {{adminBase}}/platform/tenants/{{tenantId}}/admin, body: json, auth: none }
+headers { Cookie: {{sessionCookie}} }
+body:json {
+  { "authorId": "{{siteAuthorId}}" }
+}
+docs {
+  Permission site.appoint_admin on :tenantId (operator tier admin or super_admin).
+  Send exactly one of authorId / invite. Set siteAuthorId from
+  GET platform/tenants/:tenantId/authors.
+  201 { admin, previousAdminId } - the previous admin becomes an editor.
+  404 if the author is not on this site; 409 AUTHOR_DEACTIVATED.
+}

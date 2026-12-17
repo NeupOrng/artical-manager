@@ -1,5 +1,5 @@
 import { Controller, Get, NotFoundException, Param, Query, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiTags, ApiHeader, ApiOkResponse } from '@nestjs/swagger';
+import { ApiOperation, ApiTags, ApiBearerAuth, ApiOkResponse } from '@nestjs/swagger';
 import { ARTICLE_REPOSITORY, type ArticleRepository } from '@core/article';
 import { Inject } from '@nestjs/common';
 import {
@@ -15,16 +15,13 @@ import {
 
 /**
  * PUBLIC surface. No user authentication — readers are anonymous.
- * The only credential is the tenant's key, validated by Kong before this runs.
+ * The only credential is the site's OAuth2 access token (Hydra client-credentials),
+ * introspected by Oathkeeper before this runs; the tenant comes from its client id.
  *
  * Everything here returns published content only, enforced in SQL.
  */
 @ApiTags('public/articles')
-@ApiHeader({
-  name: 'X-Tenant-Key',
-  description: 'Tenant API key. Validated by Kong; never reaches this service.',
-  required: true,
-})
+@ApiBearerAuth('site-token')
 @Controller('public/v1/articles')
 @UseGuards(TenantContextGuard)
 export class PublicArticlesController {

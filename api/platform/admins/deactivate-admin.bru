@@ -1,0 +1,8 @@
+meta { name: Deactivate an operator, type: http, seq: 4 }
+post { url: {{adminBase}}/platform/admins/{{platformAdminId}}/deactivate, body: none, auth: none }
+headers { Cookie: {{sessionCookie}} }
+docs {
+  Permission platform.manage_platform_admins: tier super_admin only. 204.
+  Refused on their next request; login disabled and sessions ended.
+  403 PLATFORM_ADMIN_SELF_MODIFICATION, 409 LAST_SUPER_ADMIN.
+}

@@ -7,18 +7,19 @@ import {
   createParamDecorator,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { asTenantId, type TenantId } from '@core/shared';
+import type { TenantId } from '@core/shared';
 import { TENANT_REPOSITORY, type TenantRepository } from '@core/tenant';
 
 /**
- * Header Kong's key-auth plugin sets on the upstream request after validating
- * X-Tenant-Key. Each Kong consumer's custom_id is the tenant's UUID, so tenancy
- * resolves with no extra lookup table.
+ * Set by Oathkeeper on /public/v1 after Hydra verified the site's access token
+ * (client-credentials grant): the token's subject, i.e. the site's OAuth2
+ * client id. Resolved to a tenant through tenants.hydra_client_id — the tenant
+ * id is never in the token (decided 2026-12-17; root CLAUDE.md §5).
  *
- * Kong MUST strip any client-supplied X-Consumer-* header before setting these.
- * If a caller can send this and have it survive, they can read any tenant.
+ * Kong MUST strip any client-supplied copy before Oathkeeper sets it. If a
+ * caller can send this and have it survive, they can read any site.
  */
-const CONSUMER_ID_HEADER = 'x-consumer-custom-id';
+const CLIENT_ID_HEADER = 'x-oauth-client-id';
 
 export interface TenantContext {
   tenantId: TenantId;
@@ -36,16 +37,18 @@ export class TenantContextGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
-    const consumerId = req.headers[CONSUMER_ID_HEADER];
+    const clientId = req.headers[CLIENT_ID_HEADER];
 
-    if (typeof consumerId !== 'string' || consumerId.length === 0) {
-      // Unreachable in production — Kong rejects an unknown key before this.
-      // Reaching here means the gateway is misconfigured or bypassed.
-      throw new UnauthorizedException('Missing tenant credential.');
+    if (typeof clientId !== 'string' || clientId.length === 0) {
+      // Unreachable through the gateway — Oathkeeper rejects a missing or
+      // invalid token before this. Reaching here means it was bypassed.
+      throw new UnauthorizedException('Missing site credential.');
     }
 
-    const tenant = await this.tenants.findById(asTenantId(consumerId));
-    if (!tenant) throw new UnauthorizedException('Unknown tenant.');
+    // A valid token whose client is not (or no longer) attached to a site,
+    // e.g. a client left over from a site whose credentials were regenerated.
+    const tenant = await this.tenants.findByClientId(clientId);
+    if (!tenant) throw new UnauthorizedException('Unknown site client.');
 
     (req as Request & { tenant?: TenantContext }).tenant = {
       tenantId: tenant.id,

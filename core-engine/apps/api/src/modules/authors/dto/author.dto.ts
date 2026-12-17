@@ -95,7 +95,12 @@ export class AuthorDto {
   @ApiProperty() name!: string;
   @ApiProperty({ description: 'Contact address. Published only if the author opted in.' })
   email!: string;
-  @ApiProperty({ enum: ROLES }) role!: AuthorRole;
+  @ApiProperty({
+    enum: ROLES,
+    nullable: true,
+    description: 'From Keto. Null = no role assigned yet; the author can do nothing until one is set.',
+  })
+  role!: AuthorRole | null;
 
   @ApiProperty({
     enum: STATUSES,
