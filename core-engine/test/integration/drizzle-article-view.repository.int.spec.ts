@@ -10,7 +10,7 @@ import {
   articleViewCounts,
   type Database,
 } from '@core/database';
-import { DrizzleArticleViewRepository } from './drizzle-article-view.repository';
+import { DrizzleArticleViewRepository } from '@core/article/infrastructure/drizzle-article-view.repository';
 
 /**
  * Tenant isolation test. Required for every repository method.

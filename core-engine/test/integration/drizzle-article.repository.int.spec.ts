@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { asTenantId } from '@core/shared';
 import * as schema from '@core/database';
-import { DrizzleArticleRepository } from './drizzle-article.repository';
+import { DrizzleArticleRepository } from '@core/article/infrastructure/drizzle-article.repository';
 
 /**
  * Tenant isolation test. Required for every repository method — this is the one

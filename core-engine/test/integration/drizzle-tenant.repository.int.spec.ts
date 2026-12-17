@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from '@core/database';
-import { DrizzleTenantRepository } from './drizzle-tenant.repository';
+import { DrizzleTenantRepository } from '@core/tenant/infrastructure/drizzle-tenant.repository';
 
 /**
  * Runs against the seeded local database. Run `task db:seed:demo` first.
