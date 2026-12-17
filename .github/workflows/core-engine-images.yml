@@ -5,8 +5,8 @@
 #   ghcr.io/<owner>/artical-worker   the polled media worker
 #   ghcr.io/<owner>/artical-ops      migrations + bootstrap seeds (one-off jobs)
 #
-# Tags: `latest` and the commit SHA. Deploy pins IMAGE_TAG in the VPS .env if
-# you want a specific build; otherwise `latest`. See docs/deployment.md.
+# Tags: `latest` and the commit SHA; a tag deploy runs the SHA. Only the newest
+# 10 versions of each image are kept (last step below). See docs/deployment.md.
 
 name: core-engine images
 
@@ -84,3 +84,19 @@ jobs:
             ${{ steps.prefix.outputs.value }}-${{ matrix.name }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          # No attestation manifests. With them, each build is an index plus
+          # two untagged children, i.e. three package versions, and the
+          # count-based cleanup below could delete a child a kept image still
+          # needs. Without them one build is exactly one version.
+          provenance: false
+          sbom: false
+      # Keep the newest 10 builds per image. A rollback does not need older
+      # ones: deploying an earlier tag rebuilds that commit's images (§8.2).
+      # Housekeeping must never block a deploy, hence continue-on-error.
+      - name: Keep only the newest 10 versions
+        uses: actions/delete-package-versions@v5
+        continue-on-error: true
+        with:
+          package-name: artical-${{ matrix.name }}
+          package-type: container
+          min-versions-to-keep: 10

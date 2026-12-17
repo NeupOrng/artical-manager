@@ -124,7 +124,10 @@ The VPS never builds. `.github/workflows/core-engine-images.yml` runs the unit
 tests, then builds `artical-api`, `artical-worker` and `artical-ops` for
 `linux/amd64` and pushes them to `ghcr.io/<owner>/` on every push to `main`
 that touches `core-engine/`, and for every deploy tag (§8), where they are
-tagged with the commit SHA the deploy runs.
+tagged with the commit SHA the deploy runs. The same workflow then deletes all
+but the **newest 10 versions** of each image, so package storage stays flat;
+builds carry no provenance/SBOM attachments, so one build is one version and
+the count is exact. Rollback does not depend on old images (§8.2).
 
 1. Merge to `main` (or run the workflow by hand: Actions → *core-engine images*
    → *Run workflow*). Wait for it to go green.
@@ -351,7 +354,8 @@ them, and CI never bootstraps.
 ### 8.2 Rollback
 
 Actions → **deploy** → *Run workflow* → under *Use workflow from*, pick the
-earlier **tag**. It redeploys that commit and its images. Migrations are
+earlier **tag**. It redeploys that commit, rebuilding its images, so it works
+even after cleanup has deleted the old ones (§4). Migrations are
 additive-first (`core-engine/docs/database-and-migrations.md`), so older code
 runs against a newer schema; a migration is never rolled back automatically.
 
