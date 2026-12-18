@@ -47,6 +47,14 @@ const visibleNodes = computed<UiNode[]>(() => {
  * only marks it pending and blocks a second submit. The button is NOT
  * disabled — a disabled submitter is left out of the POST, and Kratos needs
  * its `method` name/value to know which method was used.
+ *
+ * Setting `submitting` re-renders this form BEFORE the browser collects its
+ * fields (Vue flushes in a microtask, which runs between the submit handler
+ * and form-data construction). So the editable inputs bind their Kratos value
+ * as the `value` ATTRIBUTE (`:value.attr`), i.e. the initial value. A plain
+ * `:value` is the DOM property, which Vue force-patches on every render — it
+ * wiped what the user typed, and Kratos answered "Property identifier is
+ * missing" (v1.2.0, fixed in v1.2.1).
  */
 const submitting = ref(false)
 function onSubmit(event: SubmitEvent) {
@@ -145,7 +153,7 @@ const messageClass = (type: string) =>
           :disabled="node.attributes.disabled"
           :readonly="readonlyNames.includes(node.attributes.name ?? '') || undefined"
           :autocomplete="node.attributes.autocomplete"
-          :value="node.attributes.value"
+          :value.attr="node.attributes.value"
           class="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-[0.8125rem] transition-colors placeholder:text-fg-subtle hover:border-border-strong focus:border-accent disabled:opacity-50 read-only:cursor-default read-only:font-mono read-only:text-fg-subtle read-only:hover:border-border"
         >
         <!-- Field-level messages name the problem, e.g. which rule a password
