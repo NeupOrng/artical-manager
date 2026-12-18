@@ -236,7 +236,7 @@ services:
   # Nightly pg_dump of every database to a PRIVATE R2 bucket — never the media
   # bucket, which is public through its custom domain. See ../backup/backup.sh.
   backup:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     restart: unless-stopped
     logging: *logging
     depends_on:
