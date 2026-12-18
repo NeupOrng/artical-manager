@@ -49,7 +49,16 @@ const categoryItems = computed(() =>
       <RangeTabs v-model="range" />
     </div>
 
-    <div v-if="loading && !analytics" class="mt-4 h-40 animate-pulse rounded-lg border border-border bg-bg-sunken" />
+    <!-- The four figures, before they load: same grid, same cells. -->
+    <div v-if="loading && !analytics" class="mt-4" aria-busy="true">
+      <p class="sr-only" role="status">Loading the site's figures</p>
+      <div class="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4" aria-hidden="true">
+        <div v-for="n in 4" :key="n" class="bg-panel p-4">
+          <div class="skeleton h-3 w-16" />
+          <div class="skeleton mt-3 h-7 w-20" />
+        </div>
+      </div>
+    </div>
 
     <template v-else-if="analytics">
       <dl class="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">

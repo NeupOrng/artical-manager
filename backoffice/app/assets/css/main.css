@@ -1,195 +1,254 @@
 @import 'tailwindcss';
+/* Self-hosted Inter (variable weight). Served from this app — no third-party
+   font request. Decided 2026-12-18 with the midnight redesign. */
+@import '@fontsource-variable/inter/wght.css';
 
 /**
- * Artical backoffice — design tokens.
+ * Artical backoffice — design tokens. Midnight blue, restrained liquid glass.
  *
- * Direction: the category standard, executed straight. Chosen 2026-08-09 over a
- * rolled distinctive world; see PRODUCT.md → Brand Commitments. Craft bar is the
- * Vercel dashboard: high-contrast light ground, geometric restraint, minimal
- * ornament, monospace reserved for identifiers.
+ * Direction chosen 2026-12-18 (replaces the 2026-08-09 light "category
+ * standard"; see PRODUCT.md → Brand Commitments). DARK ONLY, by decision:
+ * one palette, perfected, rather than two half-tuned ones. There is no
+ * light theme and no theme switch.
  *
- * LIGHT IS THE DESIGNED DEFAULT, and not by category habit — it comes from the
- * use scene. Ten people, indoor office light, a laptop, all day. It also keeps
- * this tool from being mistaken for the publications it manages: both tenant
- * sites are near-black, and an admin that matched them would read as a third
- * one. Dark is supported because people work at night, not because it is the
- * house style.
+ * Still not a sibling of the publications: both tenant sites are near-black
+ * with a green-family accent and a grotesque. This is navy with a light-blue
+ * accent — a tool, not a third site.
  *
- * Tailwind v4 is CSS-first — tokens live here, there is no tailwind.config.js,
- * and there is deliberately no shared preset with websites/*.
+ * Token NAMES are unchanged from the light era (bg, panel, fg-muted, …) so
+ * every page re-themes from this file alone. Tailwind v4 is CSS-first: no
+ * tailwind.config.js, and no shared preset with websites/*.
  */
 
 @theme {
-  /* ── Neutrals ────────────────────────────────────────────────────────────
-     A single ramp. Every grey in the UI comes from here, so a surface and its
-     border can never drift into two different families. */
-  --color-bg: oklch(100% 0 0);
-  --color-bg-subtle: oklch(98.2% 0 0);
-  --color-bg-sunken: oklch(96.4% 0 0);
-  --color-panel: oklch(100% 0 0);
+  /* ── Surfaces ────────────────────────────────────────────────────────────
+     Sampled from the 2026-12-18 reference. The PAGE is the darkest layer
+     (#041229); the sidebar and panels sit visibly ABOVE it. That step is
+     what makes the reference read as layered rather than flat navy. */
+  --color-ground: #041229;
+  --color-sidebar: #0f2345;
+  /* Panels: a top-lit gradient (see .surface); these are its solid ends. */
+  --color-panel: rgb(16 36 70 / 0.92);
+  --color-panel-solid: #0f2242;
+  --color-panel-top: #12284d;
+  --color-panel-bottom: #0c1d3b;
+  /* Inputs and inset wells sit below the panel. */
+  --color-bg: #081a35;
+  /* Row hover, raised blocks. */
+  --color-bg-subtle: #16305a;
+  /* Skeleton base, control hover, icon tiles. */
+  --color-bg-sunken: #1b3763;
+  /* The selected nav item. */
+  --color-selected: #26426f;
 
-  --color-border: oklch(92.2% 0 0);
-  --color-border-strong: oklch(86% 0 0);
+  --color-border: rgb(125 165 225 / 0.14);
+  --color-border-strong: rgb(150 190 245 / 0.3);
 
   /**
-   * Three text steps, and ALL THREE carry real text, so all three must clear
-   * 4.5:1 on the surfaces they sit on.
-   *
-   * `fg-subtle` was oklch(64%) and measured **3.19–3.36:1** on the panel at
-   * 12px — the field hints, the character counter, and the "edited …" timestamp
-   * were all below the floor. Tightened to 57%, with muted pulled to 46% so the
-   * ramp keeps three distinguishable steps rather than collapsing into two.
-   *
-   * Measured, not eyeballed: re-check with a contrast probe after changing any
-   * of these, because a "slightly lighter grey" is exactly how this regresses.
+   * Text, measured on every surface above (worst case: the selected nav
+   * #26426F). fg 13+, muted 6.6, subtle 4.2 there and >= 5.4 everywhere
+   * else — subtle is for captions on panels, never on the selected item.
    */
-  --color-fg: oklch(20% 0 0);
-  --color-fg-muted: oklch(46% 0 0);
-  /* 57% still measured 4.25–4.48 at 12px — under the 4.5 floor. 54% clears it
-     on both the page ground and the panel. */
-  --color-fg-subtle: oklch(54% 0 0);
+  --color-fg: #f4f8ff;
+  --color-fg-muted: #c3d3ea;
+  --color-fg-subtle: #93a9c9;
+  --color-fg-disabled: #6b80a0;
 
-  /* ── Accent ──────────────────────────────────────────────────────────────
-     One accent, and it carries meaning rather than decoration: the primary
-     action, focus, and the active nav tab. It never tints body text and is
-     never a general-purpose highlight — widening its job is what turns a tool
-     into a marketing page. */
-  --color-accent: oklch(54% 0.21 259);
-  --color-accent-hover: oklch(48% 0.21 259);
-  --color-accent-fg: oklch(100% 0 0);
-  --color-accent-subtle: oklch(96.5% 0.02 259);
+  /* ── Two blues, two jobs ─────────────────────────────────────────────────
+     primary: FILLS — the primary button, the selected range, bars, icons,
+       chart dots. Vivid, with white text (button 4.6:1 at its midpoint).
+     accent: TEXT — links, "View all", focus ring. Light sky blue, >= 6.9:1
+       on panels. Never used as a fill behind text. */
+  --color-primary: #2b72dc;
+  --color-primary-hover: #3a82ee;
+  --color-primary-fg: #ffffff;
+  --color-primary-bright: #4e9df4;
+  --color-primary-glow: #9bd7fe;
+  --color-accent: #7cc4f6;
+  --color-accent-hover: #a6dcff;
+  --color-accent-highlight: #bfe9ff;
+  --color-accent-secondary: #2560b9;
+  --color-accent-fg: #ffffff;
+  --color-accent-subtle: rgb(78 157 244 / 0.16);
 
   /* ── Status ──────────────────────────────────────────────────────────────
-     Meaning colours, used only for state. Each has a surface and a foreground
-     that meets 4.5:1 on it — a pill whose text sits at 3:1 on its own tint is
-     the usual failure here.
-
-     Never the only signal. Status always carries a word too; an editor who
-     cannot distinguish these must still be able to tell a draft from a live
-     article, and getting that wrong publishes the wrong thing. */
-  --color-live: oklch(52% 0.13 158);
-  --color-live-surface: oklch(96% 0.04 158);
-  --color-draft: oklch(52% 0.12 70);
-  --color-draft-surface: oklch(96.5% 0.045 70);
-  --color-danger: oklch(52% 0.19 27);
-  --color-danger-surface: oklch(96.5% 0.03 27);
+     Text tones (>= 5.5:1 on panels) and SOLID pill fills that carry white
+     text (>= 4.7:1). A status always carries a word, never colour alone. */
+  --color-live: #87d1af;
+  --color-live-surface: rgb(135 209 175 / 0.14);
+  --color-live-solid: #327f66;
+  --color-draft: #e8b878;
+  --color-draft-surface: rgb(232 184 120 / 0.14);
+  --color-draft-solid: #9a6a2a;
+  --color-danger: #ef94a0;
+  --color-danger-surface: rgb(239 148 160 / 0.14);
 
   /* ── Type ────────────────────────────────────────────────────────────────
-     System stacks on purpose. An Operate surface is well served by a workhorse
-     UI face, and a self-hosted webfont in a tool buys nothing but bytes and a
-     flash of unstyled text on every navigation. The publications self-host
-     their faces because typography is part of their identity; this is not.
-
-     Mono is for IDENTIFIERS ONLY — domains, slugs, ids, keys. Never as a
-     costume for "technical". */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+     Inter for everything; mono still for IDENTIFIERS ONLY (slugs, domains,
+     ids, keys). Numbers use tabular figures (.tnum). */
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
     'Liberation Mono', monospace;
 
   /* ── Radius ──────────────────────────────────────────────────────────────
-     Three steps and nothing else. A stray 12px or a pill on a card reads as a
-     different system. */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+     Controls 8/12, cards 18, hero panels 22 — the reference's soft corners. */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
 
   /* ── Elevation ───────────────────────────────────────────────────────────
-     Borders do the structural work; shadow is reserved for things that
-     genuinely float. Both carry a real offset and a soft blur — a zero-offset
-     coloured halo is decoration, not depth. */
-  --shadow-sm: 0 1px 2px 0 oklch(0% 0 0 / 0.05);
-  --shadow-md: 0 4px 12px -2px oklch(0% 0 0 / 0.10), 0 2px 4px -2px oklch(0% 0 0 / 0.06);
-}
-
-/**
- * Dark. Supported, not the designed default.
- *
- * Surfaces LIFT as they come forward (panel is lighter than the page), which is
- * the inverse of light mode. Inverting a light ramp directly is what produces
- * the muddy "dark mode that looks broken" — the ramp is re-authored, not
- * flipped.
- *
- * PLAIN `:root`, NOT `@theme`. Tailwind v4 hoists `@theme` to the top level
- * regardless of what it is nested inside, so `@media { @theme { … } }` does not
- * scope anything — the dark values simply overwrite the light ones for everyone
- * and the light design never renders at all. Found the hard way: the page came
- * up dark with `prefers-color-scheme: light` reported by the browser.
- *
- * Redefining the same custom properties on `:root` inside the media query does
- * work, because every generated utility resolves through `var(--color-…)`.
- */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: oklch(17.5% 0 0);
-    --color-bg-subtle: oklch(20.5% 0 0);
-    --color-bg-sunken: oklch(14.5% 0 0);
-    --color-panel: oklch(21% 0 0);
-
-    --color-border: oklch(29% 0 0);
-    --color-border-strong: oklch(37% 0 0);
-
-    --color-fg: oklch(96% 0 0);
-    --color-fg-muted: oklch(76% 0 0);
-    /* Raised from 58%: on the dark panel that measured under 4.5:1 for the same
-       12px hints the light ramp failed on. */
-    --color-fg-subtle: oklch(66% 0 0);
-
-    --color-accent: oklch(66% 0.18 259);
-    --color-accent-hover: oklch(73% 0.17 259);
-    --color-accent-fg: oklch(17% 0 0);
-    --color-accent-subtle: oklch(27% 0.06 259);
-
-    --color-live: oklch(76% 0.15 158);
-    --color-live-surface: oklch(26% 0.05 158);
-    --color-draft: oklch(80% 0.13 70);
-    --color-draft-surface: oklch(27% 0.05 70);
-    --color-danger: oklch(70% 0.17 27);
-    --color-danger-surface: oklch(27% 0.06 27);
-
-    --shadow-sm: 0 1px 2px 0 oklch(0% 0 0 / 0.4);
-    --shadow-md: 0 4px 12px -2px oklch(0% 0 0 / 0.5), 0 2px 4px -2px oklch(0% 0 0 / 0.4);
-  }
+     A faint inner top highlight reads as glass; real shadow only for what
+     floats (menus, dialogs). */
+  --shadow-sm: inset 0 1px 0 rgb(170 205 255 / 0.06), 0 10px 30px -18px rgb(0 0 0 / 0.7);
+  --shadow-md: 0 24px 56px -20px rgb(0 0 0 / 0.8), 0 2px 6px -2px rgb(0 0 0 / 0.45);
 }
 
 html {
-  /* The page ground is the subtle grey; panels sit on it in white. Reversing
-     these (white page, grey cards) makes every table look like it is floating
-     in a document rather than sitting in an application. */
-  background: var(--color-bg-subtle);
-  color-scheme: light dark;
+  background: var(--color-ground);
+  color-scheme: dark;
 }
 
 body {
-  background: var(--color-bg-subtle);
+  /* One soft light from the top-right and a navy fall-off. Fixed, so it does
+     not repaint on scroll. Deliberately the only gradient in the app. */
+  /* A cool lift at the top of the page, falling to the ground. The larger
+     light shape behind the header is .backdrop-arc (layouts/default.vue). */
+  background:
+    radial-gradient(80rem 32rem at 55% -12rem, rgb(36 72 140 / 0.35), transparent 70%),
+    var(--color-ground);
+  background-attachment: fixed;
   color: var(--color-fg);
   font-family: var(--font-sans);
   font-size: 0.875rem;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv11', 'ss03';
 }
 
-/* Headings set their own tracking. At UI sizes the default tracking on a system
-   sans reads loose next to dense tabular data. */
 h1, h2, h3 {
-  letter-spacing: -0.011em;
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
-/* Focus must stay visible — this is a keyboard-heavy tool used all day, and
-   Tailwind's reset removes the UA outline. Offset so it never sits on top of
-   the element's own border. */
+/* Focus stays visible everywhere — keyboard-heavy, all-day tool. */
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
 
-/* Numbers in tables and figures align on the digit. Without this, proportional
-   numerals make a stacked column of counts look ragged. */
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+/* ── Reusable surfaces ────────────────────────────────────────────────────
+   `.surface` is the card. The rim and sheen that follow the pointer come from
+   --px/--py, written by composables/usePointerLight.ts only on fine pointers
+   without reduced motion. Elsewhere they stay off-card and invisible. */
+@layer components {
+  .surface {
+    position: relative;
+    isolation: isolate;
+    background: linear-gradient(180deg, var(--color-panel-top), var(--color-panel-bottom));
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+  }
+  @supports (backdrop-filter: blur(1px)) {
+    .surface {
+      backdrop-filter: blur(12px) saturate(130%);
+    }
+  }
+  .surface::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(220px circle at var(--px, -999px) var(--py, -999px),
+      rgb(185 226 255 / 0.45), transparent 60%);
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    pointer-events: none;
+  }
+
+  /* A surface that is itself a link/button. */
+  .surface-interactive {
+    transition: border-color 0.15s, background-color 0.15s;
+  }
+  .surface-interactive:hover {
+    border-color: var(--color-border-strong);
+    background: linear-gradient(180deg, #16305a, #10244a);
+  }
+
+  /* Loading placeholder: a slow light sweep over the skeleton tone. It
+     mirrors the shape of what is coming, so nothing jumps when data lands. */
+  .skeleton {
+    border-radius: var(--radius-sm);
+    background:
+      linear-gradient(100deg, transparent 30%, rgb(160 200 255 / 0.09) 50%, transparent 70%)
+        0 0 / 220% 100% no-repeat,
+      rgb(40 72 125 / 0.45);
+    animation: shimmer 1.6s ease-in-out infinite;
+  }
+
+  /* Small-caps section label: OVERVIEW. */
+  .eyebrow {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-fg-subtle);
+  }
+}
+
+/* The page-wide pointer light. Rendered by layouts/default.vue. */
+.pointer-light {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(420px circle at var(--mx, -999px) var(--my, -999px),
+    rgb(117 184 245 / 0.06), transparent 70%);
+}
+
+/* Native <dialog> used for profile actions. */
+dialog.app-dialog::backdrop {
+  background: rgb(4 10 24 / 0.6);
+  backdrop-filter: blur(3px);
+}
+
+@keyframes shimmer {
+  from { background-position: 130% 0, 0 0; }
+  to { background-position: -30% 0, 0 0; }
+}
+
+/* The large soft disc behind the header (sampled from the reference): a
+   lighter body with a faint lit rim, fading out. Decorative only. */
+.backdrop-arc {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  top: -46rem;
+  left: 8%;
+  width: 62rem;
+  height: 62rem;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(22 50 100 / 0.10) 55%, rgb(30 66 128 / 0.55) 93%, rgb(90 140 215 / 0.30) 99.2%, transparent 100%);
+  box-shadow: 0 0 0 1px rgb(130 180 245 / 0.16), 0 0 80px -10px rgb(60 110 200 / 0.25);
+  mask: linear-gradient(180deg, #000 55%, transparent 100%);
+  -webkit-mask: linear-gradient(180deg, #000 55%, transparent 100%);
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+.animate-pop {
+  animation: pop 0.16s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {

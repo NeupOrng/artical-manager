@@ -39,7 +39,7 @@ useHead({ title: 'Error · Artical' })
 
       <button
         type="button"
-        class="mt-6 rounded-md bg-accent px-3.5 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover"
+        class="mt-6 rounded-md bg-primary px-3.5 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover"
         @click="clearError({ redirect: '/' })"
       >
         Back to the dashboard

@@ -57,8 +57,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </button>
         <button
           type="button"
-          class="rounded-md px-3 py-1.5 text-[0.8125rem] font-medium text-accent-fg transition-colors disabled:opacity-50"
-          :class="danger ? 'bg-danger hover:opacity-90' : 'bg-accent hover:bg-accent-hover'"
+          class="rounded-md px-3 py-1.5 text-[0.8125rem] font-medium text-primary-fg transition-colors disabled:opacity-50"
+          :class="danger ? 'bg-danger hover:opacity-90' : 'bg-primary hover:bg-primary-hover'"
           :disabled="busy"
           @click="emit('confirm')"
         >

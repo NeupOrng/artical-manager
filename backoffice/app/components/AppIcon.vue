@@ -25,6 +25,21 @@ export type IconName =
   | 'chevron-down'
   | 'external'
   | 'warning'
+  // App shell and dashboard (2026-12-18).
+  | 'eye'
+  | 'clock'
+  | 'users'
+  | 'activity'
+  | 'bar-chart'
+  | 'plus'
+  | 'arrow-right'
+  | 'menu'
+  | 'close'
+  | 'key'
+  | 'sign-out'
+  | 'lock'
+  | 'sidebar'
+  | 'pencil'
   // Editor toolbar. Drawn rather than set as unicode glyphs (•— ” {} —):
   // a mix of type and symbols never optically aligns, and the craft floor
   // rules out glyphs standing in for an icon system.
@@ -49,8 +64,14 @@ const props = withDefaults(
     name: IconName
     /** Pixel size. 16 is the UI default; 14 for inline-with-text. */
     size?: number
+    /**
+     * Duotone: a soft fill under the stroke, for large standalone glyphs
+     * (dashboard figures, the selected nav item). Same path, so the set stays
+     * one drawing. Only for glyphs whose shapes are closed.
+     */
+    duo?: boolean
   }>(),
-  { size: 16 },
+  { size: 16, duo: false },
 )
 
 /** Path data only — the wrapper owns sizing, stroke, and colour. */
@@ -76,6 +97,25 @@ const PATHS: Record<IconName, string> = {
   external: 'M9.5 3H13v3.5M13 3 7.5 8.5M11 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2.5',
   // Triangle with a bang.
   warning: 'M7.1 2.9 2.2 11a1 1 0 0 0 .9 1.5h9.8a1 1 0 0 0 .9-1.5L8.9 2.9a1 1 0 0 0-1.8 0ZM8 6.2v2.4M8 10.8h.01',
+
+  // ── App shell and dashboard ───────────────────────────────────────────────
+  eye: 'M1.75 8S4 3.5 8 3.5 14.25 8 14.25 8 12 12.5 8 12.5 1.75 8 1.75 8ZM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
+  clock: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12ZM8 4.75V8l2.25 1.5',
+  // Two people — "authors" as a group, distinct from the single `author`.
+  users: 'M11 13.5v-1a2.5 2.5 0 0 0-2.5-2.5h-4A2.5 2.5 0 0 0 2 12.5v1M6.5 7.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5ZM14 13.5v-1a2.5 2.5 0 0 0-1.9-2.4M10.6 2.85a2.25 2.25 0 0 1 0 4.3',
+  // A pulse line — "activity".
+  activity: 'M14 8h-2.5l-1.75 4.5-3.5-9L4.5 8H2',
+  'bar-chart': 'M3 13.5v-4M8 13.5v-11M13 13.5v-7',
+  plus: 'M8 3v10M3 8h10',
+  'arrow-right': 'M3 8h10M9 4l4 4-4 4',
+  menu: 'M2.5 4.5h11M2.5 8h11M2.5 11.5h7',
+  close: 'm4 4 8 8M12 4l-8 8',
+  key: 'M5.5 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM7.6 7.9 13.5 2M11 4.5l1.75 1.75M12.75 2.75 14 4',
+  'sign-out': 'M9.5 2.5h-5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h5M7 8h7M11.5 5.5 14 8l-2.5 2.5',
+  lock: 'M4 7.25h8a1 1 0 0 1 1 1v4.25a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.25a1 1 0 0 1 1-1ZM5.5 7.25V5a2.5 2.5 0 0 1 5 0v2.25',
+  // A panel with a left rail — collapse/expand the sidebar.
+  sidebar: 'M3 2.5h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM6 2.5v11',
+  pencil: 'M10.5 2.75a1.4 1.4 0 0 1 2 2L5 12.25l-2.75.75.75-2.75z',
 
   // ── Editor toolbar ────────────────────────────────────────────────────────
   // Letterforms drawn as paths, not typeset: a real B in the UI font would
@@ -116,6 +156,7 @@ const PATHS: Record<IconName, string> = {
     focusable="false"
     class="shrink-0"
   >
+    <path v-if="props.duo" :d="PATHS[props.name]" fill="currentColor" fill-opacity="0.22" stroke="none" />
     <path :d="PATHS[props.name]" />
   </svg>
 </template>

@@ -23,7 +23,7 @@ const SITE_TABS: Gated[] = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', exact: true, needs: 'dashboard.read' },
   { to: '/articles', label: 'Articles', icon: 'article', needs: 'articles.read' },
   { to: '/categories', label: 'Categories', icon: 'category', needs: 'categories.manage' },
-  { to: '/authors', label: 'Authors', icon: 'author', needs: 'authors.read' },
+  { to: '/authors', label: 'Authors', icon: 'users', needs: 'authors.read' },
   { to: '/site/settings', label: 'Site settings', icon: 'site', needs: 'settings.manage' },
 ]
 

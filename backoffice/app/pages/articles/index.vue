@@ -120,15 +120,17 @@ useHead({ title: 'Articles · Artical' })
         <h1 class="text-xl font-semibold">
           Articles
         </h1>
-        <p class="mt-1 text-[0.8125rem] text-fg-muted">
-          {{ list?.meta.total ?? 0 }} on this site
+        <!-- Unknown until the list loads: a placeholder, never "0". -->
+        <p v-if="list" class="mt-1 text-[0.8125rem] text-fg-muted">
+          {{ list.meta.total }} on this site
         </p>
+        <div v-else class="skeleton mt-2 h-3.5 w-24" aria-hidden="true" />
       </div>
 
       <button
         type="button"
         :disabled="creating"
-        class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+        class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
         @click="createArticle"
       >
         {{ creating ? 'Creating…' : 'New article' }}
@@ -214,9 +216,13 @@ useHead({ title: 'Articles · Artical' })
       </button>
     </div>
 
-    <div v-if="status === 'pending'" class="mt-4 animate-pulse space-y-2">
-      <div v-for="n in 5" :key="n" class="h-12 rounded-md border border-border bg-panel" />
-    </div>
+    <SkeletonTable
+      v-if="status === 'pending'"
+      class="mt-4"
+      :columns="[{ label: 'Title', twoLine: true }, { label: 'Status' }, { label: 'Category' }, { label: 'Author' }, { label: 'Edited', align: 'end' }]"
+      table-class="min-w-3xl"
+      status="Loading articles"
+    />
 
     <div
       v-else-if="error"

@@ -25,6 +25,6 @@ const points = computed(() => {
 
 <template>
   <svg :width="width" :height="height" :viewBox="`0 0 ${width} ${height}`" aria-hidden="true" class="block overflow-visible">
-    <polyline :points="points" fill="none" class="stroke-accent" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round" />
+    <polyline :points="points" fill="none" class="stroke-accent" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
   </svg>
 </template>

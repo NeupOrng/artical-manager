@@ -155,7 +155,7 @@ async function run() {
 
         <button
           type="submit"
-          class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+          class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
           :disabled="!ready || busy"
         >
           {{ site?.admin ? 'Replace admin' : 'Appoint admin' }}

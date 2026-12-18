@@ -26,11 +26,12 @@ const ref = (over: Partial<PublishedArticleRef> & Pick<PublishedArticleRef, 'slu
   categoryName: 'Guides',
   categoryRetired: false,
   publishedAt: day('2026-08-20'),
+  coverThumbnail: null,
   ...over,
 });
 
 const ARTICLES: PublishedArticleRef[] = [
-  ref({ slug: 'battery-specs', publishedAt: day('2026-08-20') }),
+  ref({ slug: 'battery-specs', publishedAt: day('2026-08-20'), coverThumbnail: 'https://cdn.example/battery/thumb.webp' }),
   ref({ slug: 'laptop-verdict', authorId: NINA, authorName: 'Nina Sato', categoryId: 'cat-reviews', categoryName: 'Reviews', publishedAt: day('2026-09-08') }),
   ref({ slug: 'old-news', categoryId: 'cat-news', categoryName: 'News', categoryRetired: true, publishedAt: day('2026-06-01') }),
   ref({ slug: 'no-section', categoryId: null, categoryName: null, publishedAt: day('2026-09-01') }),
@@ -82,6 +83,15 @@ describe('site scope (editor)', () => {
     if (a.readership.status !== 'ok') throw new Error('expected ok');
     const battery = a.readership.topArticles.find(t => t.article.slug === 'battery-specs');
     expect(battery?.views).toBe(6);
+  });
+
+  it('passes a top article\'s coverThumbnail through unchanged', async () => {
+    const a = await build(editor);
+    if (a.readership.status !== 'ok') throw new Error('expected ok');
+    const battery = a.readership.topArticles.find(t => t.article.slug === 'battery-specs');
+    expect(battery?.article.coverThumbnail).toBe('https://cdn.example/battery/thumb.webp');
+    const laptop = a.readership.topArticles.find(t => t.article.slug === 'laptop-verdict');
+    expect(laptop?.article.coverThumbnail).toBeNull();
   });
 
   it('ranks top articles and drops paths that are not our articles', async () => {

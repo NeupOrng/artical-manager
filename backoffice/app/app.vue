@@ -1,20 +1,19 @@
 <template>
   <!--
-    THESIS: The admin convention, executed straight. Chosen over a rolled
-    distinctive world (letterpress composing room) — see PRODUCT.md. It refuses
-    the distinctive-admin move, not by timidity but by decision: familiarity is
-    the feature for ten people who open this daily.
-    OWN-WORLD: High-contrast light ground, single neutral ramp, one blue accent
-    carrying meaning only. Borders do structural work, shadow reserved for
-    floating things. System sans; mono for identifiers only. Radius 4/6/8.
-    STORY: An editor opens this and knows within seconds what is waiting on them.
-    FIRST VIEWPORT: Header with wordmark, tenant, account. Tab nav beneath.
-    Then a compact figure row, then the work table — the table is the page.
-    FORM: category standard (canon); seed key fa9025c3, assigned direction
-    declined by the user in favour of this.
-    FINISH: unreviewed and undocumented is unfinished; this build ends with the
-    finish review, the verdict, and DESIGN.md.
+    THESIS: A cosy midnight-blue workroom for ten people who open it daily —
+    chosen 2026-12-18 over the earlier light "category standard" (PRODUCT.md).
+    OWN-WORLD: Dark navy ground, translucent panels with a faint lit rim, one
+    blue accent carrying meaning. Glass on the frame, never on the data: tables
+    and forms stay flat and dense. Inter; mono for identifiers only.
+    STORY: An editor opens this and knows within seconds how the site is reading
+    and what is waiting on them.
+    FIRST VIEWPORT: Sidebar left, account menu top right; on the dashboard, the
+    views figure and daily chart, then four figures, then activity.
   -->
+  <!-- Every navigation shows progress at the top edge: pages await their data
+       before they swap in, so without this a slow request looks like a dead
+       click. -->
+  <NuxtLoadingIndicator color="linear-gradient(90deg, #2560b9, #4e9df4, #9bd7fe)" :height="3" :throttle="120" />
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>

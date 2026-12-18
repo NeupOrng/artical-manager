@@ -25,9 +25,7 @@ useHead({ title: 'Sign in · Artical' })
       Use your username, not your email address.
     </p>
 
-    <p v-if="!flow" class="mt-6 text-[0.8125rem] text-fg-muted">
-      Starting sign-in…
-    </p>
+    <KratosFormSkeleton v-if="!flow" class="mt-6" :fields="2" status="Starting sign-in…" />
 
     <KratosForm v-else :flow="flow" class="mt-6" />
 

@@ -54,7 +54,7 @@ useHead({ title: 'Sites · Artical' })
       </div>
       <button
         type="button"
-        class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+        class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
         :disabled="!!issued"
         @click="creating = !creating"
       >
@@ -103,7 +103,7 @@ useHead({ title: 'Sites · Artical' })
         <div class="sm:col-span-2">
           <button
             type="submit"
-            class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+            class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
             :disabled="submitting"
           >
             {{ submitting ? 'Creating…' : 'Create site' }}
@@ -113,9 +113,12 @@ useHead({ title: 'Sites · Artical' })
     </section>
 
     <div class="mt-6">
-      <div v-if="status === 'pending' && !sites.length" class="animate-pulse space-y-2">
-        <div v-for="n in 3" :key="n" class="h-12 rounded-md border border-border bg-panel" />
-      </div>
+      <SkeletonTable
+        v-if="status === 'pending' && !sites.length"
+        :columns="[{ label: 'Site' }, { label: 'Domain' }, { label: 'Admin' }, { label: 'Authors', align: 'end' }, { label: 'Published', align: 'end' }, { label: 'Drafts', align: 'end' }]"
+        :rows="3"
+        status="Loading sites"
+      />
 
       <LoadFailure v-else-if="error" what="the sites" :error="error" @retry="refresh()" />
 

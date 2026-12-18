@@ -104,29 +104,39 @@ is a lie the moment two editors use it.
 - No shared theme package or component library with the sites, in either
   direction.
 
-### Standing preference: the category standard — chosen 2026-08-09
+### Standing preference: midnight — chosen 2026-12-18 (replaces the category standard)
 
-Offered a rolled visual direction (letterpress composing-room machinery) and its
-alternates, the user chose **the category standard**: the admin convention every
-CMS ships, executed at full craft. This is a durable preference, not a one-off —
-future surfaces inherit it, and "make it more distinctive" is not a licence to
-reopen it.
+The user redesigned the backoffice from two references: a **cosy, midnight-blue,
+restrained glass** look. This replaces the 2026-08-09 "category standard" (light
+ground, Vercel-dashboard bar), which is kept in git history only.
 
-Executed straight. No irony, no smuggled quirk, no distinctive flourish
-compensating for the conventional choice. The convention IS the commitment; a
-half-subverted admin is worse than either honest option.
+- **Dark only.** One theme, `color-scheme: dark`; there is no theme switch, so
+  the profile menu offers none. Tokens live once, in `app/assets/css/main.css`
+  (`@theme`), and every page inherits them.
+- **Palette** (sampled from the reference, revised the same day): page
+  #041229 is the DARKEST layer; sidebar #0F2345 and panels (#12284D → #0C1D3B
+  gradient) sit visibly above it — that step is what reads as layered. Two
+  blues with two jobs: **primary** #2B72DC for fills (button, selected range,
+  bars, icons) with white text, **accent** #7CC4F6 for link text. Text
+  #F4F8FF / #C3D3EA / #93A9C9. Status: green #87D1AF, amber #E8B878, rose
+  #EF94A0, with solid pill fills #327F66 / #9A6A2A carrying white text.
+  Every pairing measured against WCAG AA; the reference's #438FFA button
+  with white text (3.2:1) was darkened to a #3584EE → #2265CC gradient.
+- **Glass outside, dense inside.** Translucent panels with a faint rim; tables
+  and forms inside them stay flat and dense. Glass is decoration on the frame,
+  never on the data.
+- **A very faint pointer light** (`usePointerLight`): a soft glow follows the
+  mouse and lights the nearest card edges. Off for touch and for
+  `prefers-reduced-motion`. It must stay faint — it is ambience, not feedback.
+- **Inter**, self-hosted (`@fontsource-variable/inter`), no third-party font
+  request. Monospace stays reserved for identifiers.
+- **Shell**: left sidebar (collapsible to a rail at ≥1024px, a drawer below),
+  account menu top right; profile and password open as dialogs over the page.
 
-**Craft bar: the Vercel dashboard.** Their level is the standard this must reach:
-
-- high-contrast **light** ground, geometric restraint, minimal ornament
-- crisp **monospace for identifiers** — ids, domains, slugs, keys — and nowhere
-  else, never as a costume for "technical"
-- clean cards and real borders over shadow-heavy elevation
-- a tight neutral palette with one accent that carries meaning rather than
-  decoration
-
-Light-ground also happens to satisfy the constraint above: both publications are
-near-black, so a light tool cannot be mistaken for a third one of them.
+Still true from the constraint above: the publications run near-black with a
+grotesque and a **green** accent. This tool is navy with Inter and a **blue**
+accent — dark, but not a third sibling of them. Keep that distance when adding
+colour.
 
 ## Evidence on Hand
 

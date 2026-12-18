@@ -84,6 +84,7 @@ class TopArticleDto {
   @ApiProperty() authorName!: string;
   @ApiPropertyOptional({ nullable: true }) categoryName!: string | null;
   @ApiProperty({ description: 'ISO 8601 UTC.' }) publishedAt!: string;
+  @ApiPropertyOptional({ nullable: true, description: "Cover 'thumb' rendition (400×225 WebP), else the original cover URL. Null when there is no cover." }) coverThumbnail!: string | null;
   @ApiProperty() views!: number;
   @ApiProperty({ type: [Number], description: 'Views per day, aligned to readership.daily.' }) daily!: number[];
 }

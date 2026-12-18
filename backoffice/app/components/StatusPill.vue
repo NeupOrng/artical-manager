@@ -1,24 +1,33 @@
 <script setup lang="ts">
 import type { ArticleStatus } from '~/types/api'
 
-defineProps<{ status: ArticleStatus }>()
+withDefaults(defineProps<{
+  status: ArticleStatus
+  /**
+   * soft: tinted chip with a dot — for dense tables, where many pills sit in
+   * a column and loud fills would drown the titles.
+   * solid: filled, white text (>= 4.7:1) — for short lists like the
+   * dashboard's activity feed, where each pill stands alone.
+   */
+  variant?: 'soft' | 'solid'
+}>(), { variant: 'soft' })
 
 /**
- * A dot plus a word.
- *
  * The word is always present and colour only reinforces it. Status conveyed by
- * a coloured dot alone is unreadable to anyone who cannot separate the two hues
- * — and here the two states are "the public can see this" and "they cannot",
- * so getting it wrong publishes the wrong thing. PRODUCT.md principle 2.
+ * colour alone is unreadable to anyone who cannot separate the two hues — and
+ * here the two states are "the public can see this" and "they cannot", so
+ * getting it wrong publishes the wrong thing. PRODUCT.md principle 2.
  */
-const STYLE: Record<ArticleStatus, { chip: string, dot: string, label: string }> = {
+const STYLE: Record<ArticleStatus, { soft: string, solid: string, dot: string, label: string }> = {
   published: {
-    chip: 'border-border bg-live-surface text-live',
+    soft: 'border-border bg-live-surface text-live',
+    solid: 'border-transparent bg-live-solid text-white',
     dot: 'bg-live',
     label: 'Published',
   },
   draft: {
-    chip: 'border-border bg-draft-surface text-draft',
+    soft: 'border-border bg-draft-surface text-draft',
+    solid: 'border-transparent bg-draft-solid text-white',
     dot: 'bg-draft',
     label: 'Draft',
   },
@@ -27,10 +36,10 @@ const STYLE: Record<ArticleStatus, { chip: string, dot: string, label: string }>
 
 <template>
   <span
-    class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
-    :class="STYLE[status].chip"
+    class="inline-flex items-center gap-1.5 rounded-full border text-xs font-medium"
+    :class="[STYLE[status][variant], variant === 'solid' ? 'px-2.5 py-1' : 'px-2 py-0.5']"
   >
-    <span class="size-1.5 rounded-full" :class="STYLE[status].dot" aria-hidden="true" />
+    <span v-if="variant === 'soft'" class="size-1.5 rounded-full" :class="STYLE[status].dot" aria-hidden="true" />
     {{ STYLE[status].label }}
   </span>
 </template>

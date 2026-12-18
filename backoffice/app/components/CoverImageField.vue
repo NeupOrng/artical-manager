@@ -106,7 +106,7 @@ const accept = ACCEPTED_IMAGE_TYPES.join(',')
                tells you nothing about whether a 9 MB file is moving. -->
           <span class="h-1 w-32 overflow-hidden rounded-full bg-bg-sunken">
             <span
-              class="block h-full bg-accent transition-[width] duration-150"
+              class="block h-full bg-primary transition-[width] duration-150"
               :style="{ width: `${state.progress}%` }"
             />
           </span>

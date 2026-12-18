@@ -55,7 +55,7 @@ useHead({ title: computed(() => `${article.value?.title ?? 'Article'} · Artical
       ← Back to the site
     </NuxtLink>
 
-    <div v-if="status === 'pending' && !article" class="mt-4 h-64 animate-pulse rounded-lg border border-border bg-bg-sunken" />
+    <ArticleEditorSkeleton v-if="status === 'pending' && !article" variant="review" />
 
     <LoadFailure v-else-if="error" class="mt-4" what="this article" :error="error" @retry="refresh()" />
 

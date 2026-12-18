@@ -107,15 +107,22 @@ app/
     categories/   tenant taxonomy: create, edit, reorder, retire, restore
     media/        library                                      — not built
     authors/      who has access: invite, edit, withdraw, restore
-  layouts/        default (nav + session), auth (bare)
+  layouts/        default (sidebar + top bar + account menu), auth (bare)
   middleware/     auth.global.ts — cosmetic redirect, not a permission check
   composables/    useMe, useDashboard, useDashboardAnalytics, useArticles,
-                  useCategories, useMediaUpload, useKratosFlow, useApiError,
-                  useRelativeTime
-  components/     ArticleEditor, CoverImageField, KratosForm, StatusPill,
-                  StatFigure, AppIcon, RangeTabs, ViewsChart, Sparkline,
-                  ShareBars, TopArticles, PipelineList, AuthorsPanel,
+                  useNewArticle, useCategories, useMediaUpload, useKratosFlow,
+                  useApiError, useRelativeTime, usePointerLight
+  components/     shell: AppSidebar, UserProfileMenu, AccountDialog, AppIcon
+                  dashboard: AnalyticsOverview, ViewsChart, DashboardMetricCard,
+                  DeltaBadge, RecentActivity, TopPerformingArticles, RangeTabs,
+                  Sparkline, ShareBars, PipelineList, AuthorsPanel,
                   AnalyticsNotice
+                  loading: DashboardSkeleton, KratosFormSkeleton,
+                  SkeletonTable, SkeletonList, SkeletonForm, SkeletonRows,
+                  ArticleEditorSkeleton, Spinner
+                  other: ArticleEditor, CoverImageField, KratosForm,
+                  StatusPill, StatFigure, SiteDashboardPanel
+  utils/          nav.ts (buildNav), delta.ts (period-change presentation)
   plugins/        viewer-timezone.client.ts — the viewer's zone for dashboard days
   types/api.ts    hand-written from core-engine/docs/api-reference.md
   assets/ plugins/
@@ -211,11 +218,65 @@ Operators landing on `/` are redirected to `/sites`.
 - Unit test for the nav builder: `node --test tests/nav.test.ts` (there is no
   Vue test runner in this project).
 
+## Shell and look — decided 2026-12-18
+
+Dark only, midnight blue; the decision and palette are in `PRODUCT.md`. Tokens
+are defined once in `app/assets/css/main.css` — use the token classes
+(`bg-panel`, `text-fg-muted`, `border-border`, `.surface`), never raw hex.
+
+- **`AppSidebar`**: nav from `buildNav`. At ≥1024px it is sticky and
+  collapses to an icon rail (cookie `artical_nav_collapsed`, so SSR renders it
+  right). Below that it is a drawer: backdrop, Escape, `inert` while closed.
+  The Articles count is `GET /dashboard` → `articles.total`, refetched on each
+  navigation. There is **no Help & Support link** — no such page exists.
+- **`UserProfileMenu`** (top right): menu-button keyboard pattern. Edit
+  profile / Change password open **`AccountDialog`**, which fetches a fresh
+  Kratos settings flow as JSON and renders it with `KratosForm` — the browser
+  still posts natively to Kratos, and Kratos lands on `/auth/settings?flow=…`
+  with the outcome (or a re-login if the session is past 15 min). The dialog
+  holds no password and assembles no body. `traits.username` renders
+  `readonly` (not `disabled`, which would drop it from the POST).
+- **`usePointerLight`**: very faint glow at the mouse plus lit card rims
+  (`--mx/--my`, `--px/--py`). Fine pointers only, off for reduced motion.
+- The top bar is 4rem; the layout publishes `--header-h` for the editor's
+  sticky toolbar. Keep both in step.
+- Inter is self-hosted (`@fontsource-variable/inter`).
+- **Two blues**: `bg-primary` (vivid, white text) for every filled button
+  and selected control; `text-accent` (light) for links. Never put text on
+  `accent` as a fill — it is a text colour.
+
+## Loading
+
+- **Every navigation** shows a thin progress bar (`NuxtLoadingIndicator` in
+  `app.vue`): pages await their data before swapping in, and without it a
+  slow request looks like a dead click.
+- **Skeletons mirror the real layout** (`.skeleton`, a slow shimmer, off for
+  reduced motion) so nothing jumps when data lands. The dashboard fetches
+  `GET /dashboard` lazily: SSR still renders real data, a client navigation
+  shows `DashboardSkeleton` at once. Range-dependent figures show their own
+  skeletons while a new range loads; figures that do not depend on the range
+  stay put. Never render a 0 while loading.
+- **Other pages** use the shared placeholders: `SkeletonTable` (the page's
+  real column headings over placeholder rows — Articles, Sites, a site's
+  Content tab), `SkeletonList` (people rows, or `shape="category"`),
+  `SkeletonForm` (settings forms) and `ArticleEditorSkeleton` (the editor,
+  and `variant="review"` for the operator's read-only page). Each carries an
+  sr-only `role="status"` line. A count that is not known yet is a
+  placeholder, never "0".
+- **Kratos flows** (login, recovery, verification, settings, the account
+  dialog) show `KratosFormSkeleton` — the form's fields as placeholders plus
+  a status line — while the flow is created or fetched; on a first visit that
+  includes the full-page redirect to Kratos. After submit, `KratosForm` shows
+  a spinner and a pending label ("Signing in…") and ignores a second submit.
+  The button is never `disabled`: a disabled submitter is dropped from the
+  POST, and Kratos needs its `method` value.
+
 ## Dashboard
 
-`/` answers, top to bottom: how is it reading (figures + daily chart), what is
-reading (top articles, categories, sources), what is ready to go (pipeline), and
-recent work. Two sources, and the page never confuses them:
+`/` answers, top to bottom: how is it reading (total views + daily chart), the
+four figures an editor acts on, recent activity beside the most-read articles,
+then the breakdowns (pipeline, categories, sources, authors). Two sources, and
+the page never confuses them:
 
 - **Editorial figures** (published, pipeline, authors) come from our database and
   always render.
@@ -240,6 +301,20 @@ Rules worth keeping:
 - Pipeline rows link to `/articles?readiness=…`; the counts and the filtered
   list come from one domain rule and must agree.
 - Derive with `computed`, not `watch` — watchers do not run during SSR.
+- **The four figures** are: published (all-time, with a per-slice bar of the
+  range), ready to publish (links to `?readiness=ready`), unique readers
+  (`readership.visitors`; contributors get views per new article instead —
+  the API gives them no visitor figure), and active authors (those in
+  `authors`; contributors get their drafts instead).
+- **Recent activity is not an audit log** (root §9 item 4). It describes
+  `dashboard.recent` honestly — "Article published" only when `updatedAt` is
+  within a minute of `publishedAt`, else "edited". Do not add events the API
+  does not record (review, category changes).
+- **Top performing articles** show `coverThumbnail` (the 400×225 `thumb`,
+  else the original) with a placeholder tile when null. No per-article %
+  change: the API has no previous-period figure per article.
+- **Not built, by absence of data**: average reading time, per-article change,
+  a theme switch. Add them only when the API can say them.
 
 ## The editor's extension set is a platform contract
 

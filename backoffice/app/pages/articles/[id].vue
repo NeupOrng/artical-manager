@@ -234,7 +234,9 @@ useHead({ title: () => `${article.value?.title ?? 'Article'} · Artical` })
       That article does not exist, or it belongs to another site.
     </div>
 
-    <template v-else-if="article">
+    <ArticleEditorSkeleton v-else-if="!article" />
+
+    <template v-else>
       <header class="mt-3 flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
@@ -263,7 +265,7 @@ useHead({ title: () => `${article.value?.title ?? 'Article'} · Artical` })
             type="button"
             :disabled="busy || !canPublish"
             :title="canPublish ? undefined : `Still needs ${missing.join(' and ')}`"
-            class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-40"
+            class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-40"
             @click="runTransition('publish')"
           >
             Publish

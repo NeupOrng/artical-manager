@@ -1,194 +1,102 @@
 <script setup lang="ts">
-const { data: me } = await useMe()
-
 /**
- * Navigation comes from the permissions `/me` reports (see utils/nav.ts), for
- * both kinds of principal. COSMETIC ONLY — the API enforces every one of these
- * and a hidden link is not a permission check.
+ * The signed-in shell: sidebar (drawer below 1024px), a slim top bar with the
+ * account menu, and the page.
+ *
+ * Navigation still comes from the permissions `/me` reports (utils/nav.ts) —
+ * COSMETIC ONLY; the API enforces every one of them.
  */
-const ACTIVE_TAB = '!border-accent !text-fg font-medium'
-
+const route = useRoute()
+const { data: me } = await useMe()
 const nav = computed(() => buildNav(me.value))
 
 /**
- * Kratos' browser logout is two steps and skipping the first does not work:
- * GET /self-service/logout/browser returns JSON carrying a single-use
- * `logout_url`, and navigating to THAT is what revokes the session.
- *
- * Hence a real fetch then a full navigation — `window.location`, not
- * `navigateTo`, because the target is Kratos rather than a Vue route and the
- * response is a redirect the browser must follow for the session-clearing
- * Set-Cookie to land.
+ * The article count beside "Articles". Only for site authors, and only from
+ * the dashboard summary the API already computes — never a client-side tally.
  */
-const signingOut = ref(false)
-const menuOpen = ref(false)
+// Same key as the dashboard page, so on `/` this is one request, not two.
+// Operators have no site dashboard, so it is not fetched for them at all.
+const summary = me.value?.kind === 'author' ? await useDashboard() : null
+const dashboard = summary?.data ?? ref(null)
+// A count is only worth showing if it is current: refetch after each
+// navigation (creating or deleting an article happens on other pages).
+watch(() => route.path, () => { void summary?.refresh() })
+const counts = computed((): Record<string, number> =>
+  dashboard.value?.kind === 'author' ? { '/articles': dashboard.value.articles.total } : {})
 
-async function signOut() {
-  signingOut.value = true
-  try {
-    const { logout_url: logoutUrl } = await $fetch<{ logout_url: string }>(
-      '/.ory/self-service/logout/browser',
-    )
-    window.location.href = logoutUrl
-  }
-  catch {
-    // Already signed out — the endpoint 401s. That is the desired end state, so
-    // go to the login page rather than reporting a failure to do something that
-    // is already done.
-    window.location.href = '/auth/login'
-  }
-}
-
-/** Close the account menu on Escape and on any navigation. */
-const route = useRoute()
-watch(() => route.fullPath, () => { menuOpen.value = false })
-onMounted(() => {
-  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') menuOpen.value = false }
-  window.addEventListener('keydown', onKey)
-  onUnmounted(() => window.removeEventListener('keydown', onKey))
+// Collapsed rail on desktop, remembered in a cookie so SSR renders it right.
+const collapsedCookie = useCookie<'1' | null>('artical_nav_collapsed', { sameSite: 'lax', maxAge: 60 * 60 * 24 * 365 })
+const collapsed = computed({
+  get: () => collapsedCookie.value === '1',
+  set: (v: boolean) => { collapsedCookie.value = v ? '1' : null },
 })
+
+// Drawer below 1024px.
+const drawerOpen = ref(false)
+watch(() => route.fullPath, () => { drawerOpen.value = false })
+
+/** Hairline under the top bar only once content scrolls beneath it. */
+const scrolled = ref(false)
+const onScroll = () => { scrolled.value = window.scrollY > 4 }
+onMounted(() => {
+  onScroll()
+  window.addEventListener('scroll', onScroll, { passive: true })
+})
+onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
+
+usePointerLight()
+
 </script>
 
 <template>
   <!--
-    `--header-h` is published here so anything else that needs to stick below
-    the header can reference it instead of hardcoding a guess. The editor
-    toolbar did exactly that (6.5rem against a 92px header) and left a 12px band
-    where page content scrolled between the two.
-
-    The height genuinely varies: a tenant author gets the section-tab row, a
-    platform admin does not.
+    `--header-h` is published for anything that sticks below the top bar (the
+    editor toolbar): 4rem, 4.5rem from 1024px — matching the bar's h-16 /
+    lg:h-[4.5rem]. Set in CSS so SSR gets it right before hydration.
   -->
-  <div
-    class="min-h-dvh"
-    :style="{ '--header-h': nav.length ? '5.75rem' : '4rem' }"
-  >
-    <header class="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-sm">
-      <!-- Row one: identity and account. -->
-      <div class="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 sm:px-6">
-        <NuxtLink
-          to="/"
-          class="text-[0.9375rem] font-semibold tracking-tight"
+  <div class="min-h-dvh [--header-h:4rem] lg:flex lg:[--header-h:4.5rem]">
+    <div class="pointer-light" aria-hidden="true" />
+
+    <AppSidebar
+      v-model:collapsed="collapsed"
+      v-model:open="drawerOpen"
+      :me="me ?? null"
+      :nav="nav"
+      :counts="counts"
+    />
+
+    <div class="relative z-[1] min-w-0 flex-1 overflow-x-clip">
+      <div class="backdrop-arc" aria-hidden="true" />
+      <header
+        class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b px-4 backdrop-blur-xl transition-colors sm:px-6 lg:h-[4.5rem] lg:px-8"
+        :class="scrolled ? 'border-border bg-ground/70' : 'border-transparent'"
+      >
+        <button
+          type="button"
+          class="grid size-10 place-items-center rounded-full border border-border text-fg transition-colors hover:border-border-strong hover:bg-bg-sunken lg:hidden"
+          aria-label="Open navigation"
+          aria-controls="app-sidebar"
+          :aria-expanded="drawerOpen"
+          @click="drawerOpen = true"
         >
+          <AppIcon name="menu" :size="18" />
+        </button>
+        <NuxtLink to="/" class="text-[0.9375rem] font-semibold tracking-tight lg:hidden">
           Artical
         </NuxtLink>
+        <span
+          v-if="me?.kind === 'author' && me.tenantName"
+          class="hidden min-w-0 truncate text-[0.8125rem] text-fg-muted sm:inline lg:hidden"
+        >{{ me.tenantName }}</span>
 
-        <!--
-          Which site you are working in, shown as a static label rather than a
-          switcher: an author belongs to exactly one tenant and never chooses
-          it. A dropdown here would imply a capability that does not exist and
-          that the API would refuse.
-        -->
-        <template v-if="me?.kind === 'author' && me.tenantName">
-          <span class="select-none text-border-strong" aria-hidden="true">/</span>
-          <span class="truncate text-[0.8125rem] font-medium">{{ me.tenantName }}</span>
-          <span
-            v-if="me.role"
-            class="hidden rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted sm:inline"
-          >
-            {{ me.role }}
-          </span>
-        </template>
-
-        <div class="ms-auto flex items-center gap-2">
-          <span
-            v-if="me?.kind === 'platform-admin'"
-            class="rounded-full border border-border px-2 py-0.5 text-xs font-medium text-fg-muted"
-          >
-            {{ me.tier === 'super_admin' ? 'Super admin' : 'Platform' }}
-          </span>
-
-          <div class="relative">
-            <button
-              type="button"
-              class="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[0.8125rem] text-fg-muted transition-colors hover:bg-bg-sunken hover:text-fg"
-              :aria-expanded="menuOpen"
-              aria-haspopup="menu"
-              @click="menuOpen = !menuOpen"
-            >
-              <span
-                class="grid size-6 place-items-center rounded-full bg-bg-sunken text-[0.6875rem] font-semibold text-fg"
-                aria-hidden="true"
-              >{{ (me?.name ?? '?').charAt(0).toUpperCase() }}</span>
-              <span class="hidden sm:inline">{{ me?.username ?? me?.name }}</span>
-              <AppIcon name="chevron-down" :size="14" />
-            </button>
-
-            <!-- Click-away catcher. A transparent full-screen button rather than
-                 a document listener: it is keyboard-reachable and disappears
-                 with the menu, so there is no listener to leak. -->
-            <button
-              v-if="menuOpen"
-              type="button"
-              class="fixed inset-0 z-10 cursor-default"
-              aria-label="Close menu"
-              @click="menuOpen = false"
-            />
-
-            <div
-              v-if="menuOpen"
-              role="menu"
-              class="absolute end-0 z-20 mt-1.5 w-56 overflow-hidden rounded-lg border border-border bg-panel shadow-md"
-            >
-              <div class="border-b border-border px-3 py-2.5">
-                <p class="truncate text-[0.8125rem] font-medium">
-                  {{ me?.name }}
-                </p>
-                <p class="truncate font-mono text-xs text-fg-muted">
-                  {{ me?.username }}
-                </p>
-              </div>
-              <NuxtLink
-                to="/auth/settings"
-                role="menuitem"
-                class="block px-3 py-2 text-[0.8125rem] text-fg-muted transition-colors hover:bg-bg-sunken hover:text-fg"
-              >
-                Account settings
-              </NuxtLink>
-              <button
-                type="button"
-                role="menuitem"
-                :disabled="signingOut"
-                class="w-full px-3 py-2 text-start text-[0.8125rem] text-fg-muted transition-colors hover:bg-bg-sunken hover:text-fg disabled:opacity-50"
-                @click="signOut"
-              >
-                {{ signingOut ? 'Signing out…' : 'Sign out' }}
-              </button>
-            </div>
-          </div>
+        <div class="ms-auto">
+          <UserProfileMenu :me="me ?? null" />
         </div>
-      </div>
+      </header>
 
-      <!--
-        Row two: section tabs. Separate row rather than inline with the
-        wordmark so the active tab can sit on the header's bottom edge — the
-        underline reads as "you are inside this section" rather than as
-        decoration on a link.
-      -->
-      <nav v-if="nav.length" class="mx-auto max-w-7xl px-4 sm:px-6" aria-label="Sections">
-        <ul class="-mb-px flex gap-1 overflow-x-auto">
-          <li v-for="item in nav" :key="item.to">
-            <NuxtLink
-              :to="item.to"
-              class="group flex items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-2.5 pb-2.5 pt-1 text-[0.8125rem] text-fg-muted transition-colors hover:text-fg"
-              :active-class="item.exact ? '' : ACTIVE_TAB"
-              :exact-active-class="ACTIVE_TAB"
-            >
-              <!-- Two classes because `active-class` is a PREFIX match: every
-                   path starts with "/", so the Dashboard tab would light up on
-                   every page. Exact tabs use only the exact match; section tabs
-                   stay active on their sub-pages (/articles/:id). -->
-              <AppIcon :name="item.icon" :size="14" class="opacity-70 group-hover:opacity-100" />
-              {{ item.label }}
-            </NuxtLink>
-          </li>
-        </ul>
-      </nav>
-      <div v-else class="pb-2" />
-    </header>
-
-    <main class="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-      <slot />
-    </main>
+      <main class="relative mx-auto w-full max-w-[1400px] px-4 pb-14 sm:px-6 lg:px-8">
+        <slot />
+      </main>
+    </div>
   </div>
 </template>
