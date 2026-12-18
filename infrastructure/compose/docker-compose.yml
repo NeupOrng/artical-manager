@@ -14,7 +14,12 @@ name: artical
 
 services:
   postgres:
-    image: postgres:17-alpine
+    # PINNED to the patch. A moving tag (17-alpine) makes every deploy's
+    # `docker compose pull` fetch the newest 17.x and RECREATE the database
+    # container mid-deploy; long-lived clients (Keto) are left holding dead
+    # pooled connections. That failed the v1.2.0 deploy (2026-12-18). Bump
+    # deliberately, here and in db-init and backup, as its own change.
+    image: postgres:17.12-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -394,7 +399,7 @@ services:
   # container rather than an init script because init scripts only run on an
   # EMPTY local data directory, and never on a managed database.
   db-init:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     depends_on:
       postgres:
         condition: service_healthy

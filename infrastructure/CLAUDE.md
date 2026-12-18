@@ -120,6 +120,12 @@ Oathkeeper config lives in `ory/` alongside Kratos once added.
   unquoted `$$` becomes `$`. Kratos' cipher secret must be **exactly 32**
   characters.
 - **No hardcoded values in application code.** New env vars are added here first.
+- **Pin the Postgres image to its patch** (`postgres:17.12-alpine`, in the
+  `postgres`, `db-init` and `backup` services). Every deploy runs
+  `docker compose pull`; with a moving tag a new upstream patch recreates the
+  database container mid-deploy, and Keto keeps dead pooled connections —
+  that is what failed the v1.2.0 deploy (2026-12-18). Upgrade Postgres
+  deliberately, as its own change, and expect the deploy to restart it.
 - Kong runs **DB-less** with declarative config — no Postgres dependency for the
   gateway, and config lives in version control.
 
