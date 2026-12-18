@@ -101,9 +101,12 @@ const filtered = computed(() => !!statusFilter.value || !!search.value)
         </label>
       </div>
 
-      <div v-if="articles.status.value === 'pending' && !articles.data.value" class="mt-4 animate-pulse space-y-2">
-        <div v-for="n in 5" :key="n" class="h-12 rounded-md border border-border bg-panel" />
-      </div>
+      <SkeletonTable
+        v-if="articles.status.value === 'pending' && !articles.data.value"
+        class="mt-4"
+        :columns="[{ label: 'Title', twoLine: true }, { label: 'Status' }, { label: 'Category' }, { label: 'Author' }, { label: 'Edited', align: 'end' }]"
+        status="Loading this site's articles"
+      />
 
       <LoadFailure
         v-else-if="articles.error.value"

@@ -139,6 +139,8 @@ export interface PublishedArticleRef {
   categoryName: string | null;
   categoryRetired: boolean;
   publishedAt: Date;
+  /** The cover's 400×225 `thumb` rendition, else the original cover URL; null when the article has no cover. For small previews only — og:image keeps using the original. */
+  coverThumbnail: string | null;
 }
 
 /** Draft counts by what blocks publishing. Blockers overlap — see domain/readiness.ts. */

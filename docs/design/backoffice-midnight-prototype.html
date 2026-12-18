@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#010309">
+<title>Artical · Midnight prototype</title>
+<!--
+  DIRECTION PROTOTYPE — not app code. Explores the "midnight glass" direction
+  (reference supplied 2026-12-18) before it is rolled into backoffice/.
+  Decided with the user: dark only · pointer glow + lit card edges ·
+  glass outside, dense tables inside · darker ground · left sidebar ·
+  mobile supported (drawer menu). Sample data, not real figures.
+-->
+<style>
+  :root {
+    /* Ground: deep midnight. Darker than the reference — #0E1B3A at its brightest, falling to near-black. */
+    --ground-0: #010309;
+    --ground-1: #040a1c;
+    --ground-2: #0e1b3a;
+
+    /* Glass is LIGHTER than the ground: a pale tint over a thin navy base,
+       so panels lift off the near-black page. Text measured >= 4.5:1 on it,
+       including under the corner light. */
+    --glass: linear-gradient(rgb(150 180 240 / 0.13), rgb(150 180 240 / 0.13)), rgb(4 9 24 / 0.15);
+    --glass-strong: linear-gradient(rgb(150 180 240 / 0.20), rgb(150 180 240 / 0.20)), rgb(4 9 24 / 0.15);
+    /* Floating layers (menus, dialogs) need more body so text over busy
+       content stays legible. */
+    --glass-solid: linear-gradient(rgb(150 180 240 / 0.13), rgb(150 180 240 / 0.13)), rgb(8 16 38 / 0.92);
+    --glass-sunken: rgb(2 5 15 / 0.45);
+    --rim: rgb(190 210 255 / 0.20);
+    --rim-strong: rgb(190 210 255 / 0.32);
+    --hairline: rgb(190 210 255 / 0.11);
+
+    /* Text: three steps, all >= 4.5:1 on glass (measured). */
+    --fg: #f2f5ff;
+    --fg-muted: #c9d4ee;
+    --fg-subtle: #b8c5e6;
+
+    /* Primary action is the pale "moon" — the reference's white swatch. */
+    --moon: #eaf0ff;
+    --moon-fg: #081129;
+
+    /* Status: meaning only, always with a word. */
+    --live: #a6f0d6;
+    --live-surface: rgb(127 224 192 / 0.12);
+    --draft: #ffdc9e;
+    --draft-surface: rgb(245 201 122 / 0.12);
+    --danger: #ffb4a8;
+
+    --radius-card: 24px;
+    --sidebar-w: 248px;
+
+    --font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+      "Inter", "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+    /* Pointer position, written by JS (viewport px). */
+    --mx: 80vw;
+    --my: 5vh;
+  }
+
+  * { box-sizing: border-box; margin: 0; }
+  html { color-scheme: dark; background: var(--ground-0); }
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(55vw 45vw at 100% 0%, rgb(140 175 255 / 0.08), transparent 60%),
+      linear-gradient(170deg, var(--ground-2) 0%, var(--ground-1) 40%, var(--ground-0) 100%);
+    background-attachment: fixed;
+    overflow-x: hidden;
+  }
+  body.menu-open { overflow: hidden; }
+
+  /* The light that follows the pointer. Fixed, behind everything. */
+  .pointer-glow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background: radial-gradient(420px circle at var(--mx) var(--my),
+      rgb(140 175 255 / 0.09), transparent 70%);
+    transition: opacity .4s;
+  }
+  body.pointer-away .pointer-glow { opacity: 0; }
+
+  /* ── App frame: sidebar + content ────────────────────────── */
+  .app {
+    position: relative; z-index: 1;
+    display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    gap: 8px; min-height: 100dvh;
+  }
+  .content { padding: 0 40px 64px; max-width: 1180px; width: 100%; }
+
+  /* ── Sidebar ─────────────────────────────────────────────── */
+  .sidebar.card {
+    position: sticky; top: 16px; margin: 16px 0 16px 16px;
+    height: calc(100dvh - 32px);
+    display: flex; flex-direction: column; gap: 22px;
+    padding: 24px 14px 14px;
+  }
+  .brand { padding: 0 10px; }
+  .wordmark { font-weight: 600; font-size: 18px; letter-spacing: -0.01em; }
+  .site {
+    margin-top: 16px; padding: 12px; border-radius: 16px;
+    background: var(--glass-sunken); border: 1px solid var(--hairline);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .site-swatch {
+    width: 34px; height: 34px; border-radius: 10px; flex: none;
+    background: linear-gradient(155deg, #dce6ff 0%, #6f8fd0 40%, #172b55 85%);
+  }
+  .site b { display: block; font-weight: 500; font-size: 13.5px; line-height: 1.3; }
+
+  .nav { list-style: none; padding: 0; display: grid; gap: 2px; }
+  .nav-label { padding: 0 12px 8px; }
+  .nav a {
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 12px; border-radius: 12px; border: 1px solid transparent;
+    color: var(--fg-muted); text-decoration: none; font-size: 14px;
+    transition: background .2s, color .2s;
+  }
+  .nav a:hover { color: var(--fg); background: rgb(150 180 255 / 0.06); }
+  .nav a[aria-current="page"] {
+    color: var(--fg); background: var(--glass-strong); border-color: var(--rim);
+  }
+  .nav a[aria-current="page"] svg { opacity: 1; }
+  .nav svg { width: 18px; height: 18px; flex: none; opacity: .75; }
+  .nav .count { margin-left: auto; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
+
+  .avatar {
+    width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: linear-gradient(145deg, #c9d8ff, #3b5aa0); color: var(--moon-fg);
+    font-weight: 600; font-size: 13px;
+  }
+  .avatar.lg { width: 44px; height: 44px; font-size: 16px; }
+
+  /* ── Top bar: every size. Profile lives at its right end. ─────
+     No fill of its own: the page shows through, blurred, so the bar reads
+     as part of the same ground. A hairline appears only once content
+     scrolls beneath it. */
+  .topbar {
+    display: flex; align-items: center; gap: 12px;
+    position: sticky; top: 0; z-index: 20;
+    margin: 0 -40px; padding: 16px 40px;
+    background: transparent;
+    backdrop-filter: blur(20px) saturate(140%); -webkit-backdrop-filter: blur(20px) saturate(140%);
+    border-bottom: 1px solid transparent; transition: border-color .2s;
+  }
+  body.scrolled .topbar { border-bottom-color: var(--hairline); }
+  .topbar .wordmark { font-size: 17px; }
+  .topbar .site-name { color: var(--fg-muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  /* Menu button, wordmark and site name are for the drawer layout only —
+     on desktop the sidebar already shows them. */
+  @media (min-width: 1024px) { .topbar .mobile-only { display: none; } }
+  .backdrop { display: none; }
+
+  /* ── Profile button + dropdown ───────────────────────────── */
+  .profile { margin-left: auto; position: relative; }
+  .profile-btn {
+    all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px;
+    padding: 4px 12px 4px 4px; border-radius: 999px;
+    border: 1px solid var(--rim); background: var(--glass); transition: background .2s;
+  }
+  .profile-btn:hover, .profile-btn[aria-expanded="true"] { background: var(--glass-strong); }
+  .profile-btn .avatar { width: 32px; height: 32px; }
+  .profile-name { font-size: 13.5px; font-weight: 500; }
+  .profile-btn .chev { width: 16px; height: 16px; color: var(--fg-muted); transition: transform .2s; }
+  .profile-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+  .menu-panel {
+    position: absolute; right: 0; top: calc(100% + 10px); width: 290px; padding: 8px;
+    border-radius: 20px; border: 1px solid var(--rim-strong);
+    background: var(--glass-solid);
+    backdrop-filter: blur(24px) saturate(150%); -webkit-backdrop-filter: blur(24px) saturate(150%);
+    box-shadow: 0 28px 60px -20px rgb(0 0 0 / 0.85);
+    transform-origin: top right; animation: pop .16s ease-out;
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+  .menu-who {
+    display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 6px;
+    border-radius: 14px; background: var(--glass-sunken); border: 1px solid var(--hairline);
+  }
+  .menu-who p { line-height: 1.35; }
+  .menu-item {
+    all: unset; box-sizing: border-box; width: 100%; cursor: pointer;
+    display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px;
+    color: var(--fg-muted); transition: background .15s, color .15s;
+  }
+  .menu-item svg { width: 18px; height: 18px; flex: none; }
+  .menu-item small { display: block; font-size: 12px; color: var(--fg-subtle); line-height: 1.3; }
+  .menu-item:hover, .menu-item:focus-visible { background: rgb(150 180 255 / 0.10); color: var(--fg); outline: none; }
+  .menu-item.danger { color: var(--danger); }
+  .menu-item.danger:hover, .menu-item.danger:focus-visible { background: rgb(255 140 120 / 0.10); color: var(--danger); }
+  .menu-sep { height: 1px; background: var(--hairline); margin: 6px 4px; }
+
+  /* ── Dialogs (native <dialog>: focus trap + Escape for free) ── */
+  dialog.dialog {
+    width: min(440px, calc(100vw - 32px)); padding: 0; margin: auto;
+    border: 1px solid var(--rim-strong); border-radius: 24px; color: var(--fg);
+    background: var(--glass-solid);
+    backdrop-filter: blur(24px) saturate(150%); -webkit-backdrop-filter: blur(24px) saturate(150%);
+    box-shadow: 0 40px 80px -24px rgb(0 0 0 / 0.9);
+  }
+  dialog.dialog[open] { animation: pop .2s ease-out; }
+  dialog.dialog::backdrop { background: rgb(1 3 9 / 0.6); backdrop-filter: blur(4px); }
+  .dialog form { padding: 26px; }
+  .dialog-head { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+  .dialog h2 { font-weight: 400; font-size: 22px; letter-spacing: -0.02em; }
+  .dialog .sub { font-size: 13.5px; }
+  .field { display: grid; gap: 6px; margin-top: 18px; }
+  .field label { font-size: 13px; color: var(--fg-muted); }
+  .input-wrap { position: relative; display: flex; }
+  .field input {
+    all: unset; box-sizing: border-box; width: 100%; padding: 10px 14px; border-radius: 12px;
+    background: var(--glass-sunken); border: 1px solid var(--rim); color: var(--fg); font-size: 14px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .field input:focus { border-color: var(--rim-strong); box-shadow: 0 0 0 3px rgb(190 210 255 / 0.14); }
+  .field input[readonly] { color: var(--fg-subtle); font-family: var(--font-mono); font-size: 13px; cursor: default; }
+  .input-wrap svg { position: absolute; right: 12px; top: 50%; translate: 0 -50%; width: 16px; height: 16px; color: var(--fg-subtle); }
+  .reveal {
+    all: unset; cursor: pointer; position: absolute; right: 6px; top: 50%; translate: 0 -50%;
+    padding: 4px 10px; border-radius: 8px; font-size: 12.5px; color: var(--fg-muted);
+  }
+  .reveal:hover { color: var(--fg); background: rgb(150 180 255 / 0.10); }
+  .hint { font-size: 12.5px; color: var(--fg-subtle); }
+  .hint.ok { color: var(--live); }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 26px; }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+
+  /* Toast for prototype feedback. */
+  .toast {
+    position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 60;
+    translate: -50% 0; padding: 10px 18px; border-radius: 999px;
+    background: var(--glass-solid); border: 1px solid var(--rim-strong);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 20px 40px -16px rgb(0 0 0 / 0.8); font-size: 13.5px;
+    animation: pop .2s ease-out;
+  }
+
+  /* ── Type helpers ────────────────────────────────────────── */
+  .eyebrow {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--fg-subtle);
+  }
+  .figure { font-weight: 300; font-size: 44px; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .figure small { font-size: 15px; font-weight: 400; color: var(--fg-muted); letter-spacing: 0; margin-left: 4px; }
+  .mono { font-family: var(--font-mono); font-size: 12.5px; }
+
+  /* ── Glass card + lit edge ───────────────────────────────── */
+  .card {
+    position: relative;
+    background: var(--glass);
+    border: 1px solid var(--rim);
+    border-radius: var(--radius-card);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -28px rgb(0 0 0 / 0.8);
+    padding: 26px 28px;
+    isolation: isolate;
+  }
+  /* The rim lights up where the pointer is. --x/--y are card-local, set by
+     JS. A masked pseudo-element so only the 1px border glows, not the fill. */
+  .card::before {
+    content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px;
+    background: radial-gradient(260px circle at var(--x, -999px) var(--y, -999px),
+      rgb(220 232 255 / 0.8), transparent 60%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+    pointer-events: none; opacity: 0; transition: opacity .3s;
+  }
+  .card::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1;
+    background: radial-gradient(320px circle at var(--x, -999px) var(--y, -999px),
+      rgb(170 200 255 / 0.05), transparent 65%);
+    pointer-events: none; opacity: 0; transition: opacity .3s;
+  }
+  .card.lit::before, .card.lit::after { opacity: 1; }
+
+  /* ── Controls ────────────────────────────────────────────── */
+  .btn {
+    all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 16px; border-radius: 999px; font-weight: 500; font-size: 13.5px;
+    border: 1px solid var(--rim-strong); color: var(--fg); background: var(--glass);
+    transition: background .2s; white-space: nowrap;
+  }
+  .btn:hover { background: var(--glass-strong); }
+  .btn.primary { background: var(--moon); color: var(--moon-fg); border-color: transparent; }
+  .btn.primary:hover { background: #fff; }
+  .icon-btn {
+    all: unset; cursor: pointer; width: 40px; height: 40px; border-radius: 50%; flex: none;
+    display: grid; place-items: center; border: 1px solid var(--rim-strong); color: var(--fg);
+    background: var(--glass);
+  }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .segmented { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--glass-sunken); border: 1px solid var(--rim); max-width: 100%; overflow-x: auto; }
+  .segmented button {
+    all: unset; cursor: pointer; padding: 6px 14px; border-radius: 999px; font-size: 13px; color: var(--fg-muted); white-space: nowrap;
+  }
+  .segmented button[aria-pressed="true"] { background: var(--glass-strong); color: var(--fg); box-shadow: inset 0 0 0 1px var(--rim-strong); }
+  input[type="search"] {
+    all: unset; padding: 9px 16px; border-radius: 999px; width: 260px;
+    background: var(--glass-sunken); border: 1px solid var(--rim); color: var(--fg);
+  }
+  input[type="search"]::placeholder { color: var(--fg-subtle); }
+  :focus-visible { outline: 2px solid var(--moon); outline-offset: 3px; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 500; white-space: nowrap;
+  }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pill.live { color: var(--live); background: var(--live-surface); }
+  .pill.draft { color: var(--draft); background: var(--draft-surface); }
+
+  /* ── Page content ────────────────────────────────────────── */
+  .page-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 20px 0 28px; flex-wrap: wrap; }
+  h1 { font-weight: 300; font-size: 40px; letter-spacing: -0.03em; line-height: 1.1; }
+  .sub { color: var(--fg-muted); margin-top: 6px; }
+  .grid { display: grid; gap: 20px; }
+
+  .hero { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; }
+  .hero-swatch {
+    width: 132px; height: 132px; border-radius: 30px; flex: none;
+    background: linear-gradient(155deg, #e6edff 0%, #7f9fdf 35%, #172b55 75%, #081129 100%);
+    box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.4);
+  }
+  .hero-left { display: flex; gap: 28px; align-items: center; }
+  .hero h2 { font-weight: 300; font-size: 34px; letter-spacing: -0.02em; }
+  .chart-wrap { position: relative; --chart-h: 150px; }
+  .chart { width: 100%; height: var(--chart-h); margin-top: 18px; display: block; }
+  /* Drawn in HTML, not SVG: the chart stretches, a dot inside it would too. */
+  .chart-dot {
+    position: absolute; left: calc(500 / 600 * 100%); top: calc(18px + var(--chart-h) * 42 / 150 - 5px);
+    width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
+    background: var(--fg); box-shadow: 0 0 0 5px rgb(238 243 255 / 0.15);
+  }
+
+  .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tile { min-height: 200px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+  .tile-top { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+  .tile-label { color: var(--fg-muted); font-size: 13.5px; }
+  .tile svg { color: var(--fg); flex: none; }
+
+  .split { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
+  .card-head h3 { font-weight: 500; font-size: 15px; }
+
+  /* Dense inside: tables keep a compact row height. */
+  .table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 400; padding: 0 12px 10px; }
+  td { padding: 10px 12px; border-top: 1px solid var(--hairline); vertical-align: middle; }
+  tbody tr { transition: background .15s; }
+  tbody tr:hover td { background: rgb(150 180 255 / 0.05); }
+  td:first-child, th:first-child { padding-left: 4px; }
+  .title-cell { font-weight: 500; color: var(--fg); }
+  .row-meta { display: none; }
+  .muted { color: var(--fg-muted); }
+  .subtle { color: var(--fg-subtle); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { height: 4px; border-radius: 4px; background: rgb(190 210 255 / 0.10); overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #6f8fd0, #eaf0ff); border-radius: inherit; }
+
+  .list-row { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-top: 1px solid var(--hairline); }
+  .list-row:first-of-type { border-top: 0; }
+  .list-row .figure { font-size: 22px; }
+
+  .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+  .foot { margin-top: 40px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  [hidden] { display: none !important; }
+
+  /* ── Tablet: sidebar becomes a drawer ────────────────────── */
+  @media (max-width: 1023px) {
+    /* No stacking context on .app here, or the fixed drawer would be trapped
+       under the backdrop and top bar. Content alone sits above the glow. */
+    .app { display: block; z-index: auto; }
+    .content { padding: 0 24px 48px; margin: 0 auto; position: relative; z-index: 1; }
+
+    .topbar { margin: 0 -24px; padding: 12px 24px; padding-top: max(12px, env(safe-area-inset-top)); }
+
+    .sidebar.card {
+      position: fixed; z-index: 40; top: 0; bottom: 0; left: 0;
+      margin: 0; height: auto; width: min(300px, 86vw);
+      border-radius: 0 var(--radius-card) var(--radius-card) 0; border-left: 0;
+      padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(14px, env(safe-area-inset-bottom));
+      background: linear-gradient(rgb(150 180 240 / 0.13), rgb(150 180 240 / 0.13)), rgb(8 16 38 / 0.90);
+      transform: translateX(-105%);
+      overflow-y: auto; overflow-x: hidden;
+    }
+    /* Slide only once the page has settled, so it never animates on load. */
+    body.ready .sidebar.card { transition: transform .32s cubic-bezier(.2, .8, .2, 1); }
+    body.menu-open .sidebar { transform: none; }
+    .sidebar-close { display: grid !important; position: absolute; top: max(18px, env(safe-area-inset-top)); right: 14px; }
+    .backdrop {
+      display: block; position: fixed; inset: 0; z-index: 30; border: 0; padding: 0;
+      background: rgb(2 4 12 / 0.6); opacity: 0; pointer-events: none; transition: opacity .3s;
+    }
+    body.menu-open .backdrop { opacity: 1; pointer-events: auto; }
+    .nav a { padding: 12px; }  /* bigger touch targets */
+
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .split { grid-template-columns: 1fr; }
+  }
+
+  /* ── Phone ───────────────────────────────────────────────── */
+  @media (max-width: 639px) {
+    .content { padding: 0 16px 40px; }
+    .topbar { margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+    .profile-btn { padding: 3px; }
+    .profile-name, .profile-btn .chev { display: none; }
+    .menu-panel { width: min(290px, calc(100vw - 32px)); }
+
+    /* Dialogs become bottom sheets on a phone. */
+    dialog.dialog {
+      width: 100%; max-width: 100%; margin: auto 0 0;
+      border-radius: 24px 24px 0 0; border-bottom: 0;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .dialog form { padding: 22px 18px; }
+    .dialog-actions { flex-direction: column-reverse; }
+    .dialog-actions .btn { justify-content: center; }
+    .page-head { margin: 16px 0 20px; align-items: start; }
+    .page-head > .btn, .page-head > .segmented { width: 100%; justify-content: center; }
+    .segmented button { flex: 1; text-align: center; }
+    h1 { font-size: 30px; }
+    .grid { gap: 12px; }
+    .card { padding: 18px; border-radius: 20px; }
+
+    .hero { grid-template-columns: 1fr; gap: 14px; }
+    .hero-left { gap: 16px; }
+    .hero-swatch { width: 72px; height: 72px; border-radius: 18px; }
+    .hero h2 { font-size: 24px; }
+    .hero .figure { font-size: 36px; margin-top: 8px !important; }
+    .hero .pill { justify-self: start; }
+    .chart-wrap { --chart-h: 110px; }
+
+    .tile { min-height: 0; }
+    .tile svg { width: 44px; height: 44px; }
+    .tile-ready svg { width: 64px; height: 16px; }
+    .tile .figure { font-size: 32px; }
+    .tile .figure small { display: block; margin: 6px 0 0; font-size: 13px; }
+    .tile-label { font-size: 13px; }
+
+    /* Article list: one stacked row per article — title, then status and
+       meta on one line. Category / author / slug columns go. */
+    .articles-table thead { display: none; }
+    .articles-table .col-hide { display: none; }
+    .articles-table td:first-child { padding: 12px 4px; }
+    .articles-table td.col-status, .articles-table td.num { display: none; }
+    .row-meta { display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; font-size: 12.5px; }
+    input[type="search"] { width: 100%; }
+    .toolbar .segmented { width: 100%; }
+    .toolbar .count-label { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="pointer-glow" aria-hidden="true"></div>
+
+<!-- Icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="9" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="15.5" width="7" height="5" rx="2"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4.5 4.5v12.5H7z"/><path d="M14 3.5V8h4.5M9.5 12.5h6M9.5 16h6"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9z"/><circle cx="8.5" cy="8.5" r="1.5"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.8 3 2.6 3.5 5.2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l2.5 2.5M18.5 4.5 21 7"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H14"/><path d="M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></symbol>
+  </defs>
+</svg>
+
+<button class="backdrop" id="backdrop" aria-label="Close menu" tabindex="-1"></button>
+
+<div class="app">
+  <aside class="sidebar card" id="sidebar" aria-label="Main">
+    <button class="icon-btn sidebar-close" id="close-btn" aria-label="Close menu" style="display:none"><svg><use href="#i-close"/></svg></button>
+    <div class="brand">
+      <span class="wordmark">Artical</span>
+      <div class="site">
+        <span class="site-swatch" aria-hidden="true"></span>
+        <div><b>Technology site</b><span class="eyebrow">Editor</span></div>
+      </div>
+    </div>
+
+    <nav aria-label="Sections">
+      <p class="eyebrow nav-label">Workspace</p>
+      <ul class="nav">
+        <li><a href="#dashboard" data-view="dashboard" aria-current="page"><svg><use href="#i-dash"/></svg>Dashboard</a></li>
+        <li><a href="#articles" data-view="articles"><svg><use href="#i-doc"/></svg>Articles<span class="count">31</span></a></li>
+        <li><a href="#"><svg><use href="#i-tag"/></svg>Categories<span class="count">8</span></a></li>
+        <li><a href="#"><svg><use href="#i-people"/></svg>Authors<span class="count">5</span></a></li>
+        <li><a href="#"><svg><use href="#i-gear"/></svg>Site settings</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <div class="content">
+    <!-- Top bar: profile on every size; menu button + names only in the
+         drawer layout. -->
+    <header class="topbar">
+      <button class="icon-btn mobile-only" id="menu-btn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
+      <span class="wordmark mobile-only">Artical</span>
+      <span class="site-name mobile-only">Technology site</span>
+
+      <div class="profile">
+        <button class="profile-btn" id="profile-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu" aria-label="Account menu for Sokha Chan">
+          <span class="avatar" aria-hidden="true">S</span>
+          <span class="profile-name">Sokha Chan</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </button>
+        <div class="menu-panel" id="profile-menu" role="menu" aria-labelledby="profile-btn" hidden>
+          <div class="menu-who">
+            <span class="avatar lg" aria-hidden="true">S</span>
+            <div style="min-width:0">
+              <p style="font-weight:500">Sokha Chan</p>
+              <p class="mono subtle">sokha</p>
+              <p class="subtle" style="font-size:12.5px">Editor · Technology site</p>
+            </div>
+          </div>
+          <button class="menu-item" role="menuitem" data-dialog="dlg-profile">
+            <svg aria-hidden="true"><use href="#i-user"/></svg>
+            <span>Edit profile<small>Name and contact email</small></span>
+          </button>
+          <button class="menu-item" role="menuitem" data-dialog="dlg-password">
+            <svg aria-hidden="true"><use href="#i-key"/></svg>
+            <span>Change password<small>At least 12 characters</small></span>
+          </button>
+          <div class="menu-sep" role="separator"></div>
+          <button class="menu-item danger" role="menuitem" id="sign-out">
+            <svg aria-hidden="true"><use href="#i-out"/></svg>
+            <span>Sign out</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ═══ DASHBOARD ═══ -->
+    <main id="dashboard">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Readership · sample data</p>
+          <h1>Good evening, Sokha</h1>
+          <p class="sub">Three drafts are ready to publish.</p>
+        </div>
+        <div class="segmented" role="group" aria-label="Range">
+          <button aria-pressed="false">7 days</button>
+          <button aria-pressed="true">30 days</button>
+          <button aria-pressed="false">90 days</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <section class="card">
+          <div class="hero">
+            <div class="hero-left">
+              <div class="hero-swatch" aria-hidden="true"></div>
+              <div>
+                <h2>Views</h2>
+                <p class="muted">Last 30 days</p>
+                <p class="figure" style="margin-top:14px">48,210<small>views</small></p>
+              </div>
+            </div>
+            <span class="pill live" style="align-self:start;justify-self:start">+12% vs previous</span>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" viewBox="0 0 600 150" preserveAspectRatio="none" aria-label="Daily views, last 30 days">
+              <defs>
+                <linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0" stop-color="#bcd0ff" stop-opacity=".22"/>
+                  <stop offset="1" stop-color="#bcd0ff" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path d="M0,110 C40,100 60,80 100,88 S160,120 200,96 S260,40 300,56 S360,98 400,74 S460,30 500,42 S560,70 600,38 L600,150 L0,150 Z" fill="url(#fill)"/>
+              <path d="M0,110 C40,100 60,80 100,88 S160,120 200,96 S260,40 300,56 S360,98 400,74 S460,30 500,42 S560,70 600,38" fill="none" stroke="#eaf0ff" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <span class="chart-dot" aria-hidden="true"></span>
+          </div>
+        </section>
+
+        <div class="grid tiles">
+          <section class="card tile">
+            <div class="tile-top">
+              <span class="tile-label">Published</span>
+              <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true">
+                <circle cx="42" cy="42" r="36" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-dasharray="1 5"/>
+                <path d="M42 6 A36 36 0 1 1 10 58" fill="none" stroke="currentColor" stroke-width="1.5"/>
+                <circle cx="10" cy="58" r="3.5" fill="currentColor"/>
+              </svg>
+            </div>
+            <p class="figure">24<small>articles</small></p>
+          </section>
+          <section class="card tile tile-ready">
+            <div class="tile-top">
+              <span class="tile-label">Ready to publish</span>
+              <svg width="96" height="24" viewBox="0 0 96 24" aria-hidden="true">
+                <line x1="2" y1="12" x2="94" y2="12" stroke="currentColor" stroke-opacity=".3"/>
+                <circle cx="8" cy="12" r="4" fill="none" stroke="currentColor"/>
+                <circle cx="22" cy="12" r="5" fill="none" stroke="currentColor"/>
+                <circle cx="44" cy="12" r="6.5" fill="none" stroke="currentColor"/>
+                <circle cx="84" cy="12" r="9" fill="currentColor"/>
+              </svg>
+            </div>
+            <p class="figure">3<small>of 7 drafts</small></p>
+          </section>
+          <section class="card tile">
+            <div class="tile-top">
+              <span class="tile-label">Avg. read</span>
+              <svg width="40" height="84" viewBox="0 0 40 84" aria-hidden="true">
+                <g stroke="currentColor" stroke-opacity=".45">
+                  <line x1="24" y1="4" x2="36" y2="4"/><line x1="28" y1="12" x2="36" y2="12"/><line x1="28" y1="20" x2="36" y2="20"/>
+                  <line x1="24" y1="28" x2="36" y2="28"/><line x1="28" y1="36" x2="36" y2="36"/><line x1="28" y1="44" x2="36" y2="44"/>
+                  <line x1="24" y1="52" x2="36" y2="52"/><line x1="28" y1="60" x2="36" y2="60"/><line x1="28" y1="68" x2="36" y2="68"/>
+                  <line x1="24" y1="76" x2="36" y2="76"/>
+                </g>
+                <line x1="0" y1="28" x2="36" y2="28" stroke="currentColor" stroke-width="1.5"/>
+              </svg>
+            </div>
+            <p class="figure">3:40<small>min</small></p>
+          </section>
+          <section class="card tile">
+            <div class="tile-top">
+              <span class="tile-label">Authors writing</span>
+              <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true">
+                <circle cx="42" cy="42" r="38" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="1 3"/>
+                <circle cx="42" cy="42" r="26" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+                <circle cx="42" cy="42" r="19" fill="none" stroke="currentColor" stroke-width="1.5"/>
+                <circle cx="42" cy="42" r="12" fill="none" stroke="currentColor" stroke-opacity=".6"/>
+              </svg>
+            </div>
+            <p class="figure">5<small>this month</small></p>
+          </section>
+        </div>
+
+        <div class="grid split">
+          <section class="card">
+            <div class="card-head"><h3>Top articles</h3><span class="eyebrow">30 days</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th class="eyebrow">Article</th><th class="eyebrow num">Views</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="title-cell">The quiet return of e-ink laptops</span><div class="bar"><i style="width:100%"></i></div></td><td class="num">9,412</td></tr>
+                  <tr><td><span class="title-cell">What a 2 GB VPS can actually run</span><div class="bar"><i style="width:74%"></i></div></td><td class="num">6,980</td></tr>
+                  <tr><td><span class="title-cell">Passkeys, one year in</span><div class="bar"><i style="width:52%"></i></div></td><td class="num">4,903</td></tr>
+                  <tr><td><span class="title-cell">Repairing a phone with only a heat gun</span><div class="bar"><i style="width:38%"></i></div></td><td class="num">3,577</td></tr>
+                  <tr><td><span class="title-cell">Local-first apps explained</span><div class="bar"><i style="width:27%"></i></div></td><td class="num">2,541</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card">
+            <div class="card-head" style="margin-bottom:8px"><h3>Pipeline</h3><span class="eyebrow">Drafts</span></div>
+            <div class="list-row"><span>Ready to publish</span><span class="figure">3</span></div>
+            <div class="list-row"><span>Missing cover image</span><span class="figure">2</span></div>
+            <div class="list-row"><span>Missing excerpt</span><span class="figure">1</span></div>
+            <div class="list-row"><span>Empty</span><span class="figure">1</span></div>
+            <button class="btn" style="margin-top:18px" data-go="articles">Open drafts →</button>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <!-- ═══ ARTICLES ═══ -->
+    <main id="articles" hidden>
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">24 published · 7 drafts</p>
+          <h1>Articles</h1>
+        </div>
+        <button class="btn primary">＋ New article</button>
+      </div>
+
+      <section class="card">
+        <div class="toolbar">
+          <input type="search" placeholder="Search titles…" aria-label="Search titles">
+          <div class="segmented" role="group" aria-label="Status">
+            <button aria-pressed="true">All</button>
+            <button aria-pressed="false">Drafts</button>
+            <button aria-pressed="false">Published</button>
+          </div>
+          <span class="subtle count-label" style="margin-left:auto">31 articles</span>
+        </div>
+        <div class="table-wrap">
+          <table class="articles-table">
+            <thead><tr>
+              <th class="eyebrow">Title</th><th class="eyebrow">Status</th><th class="eyebrow col-hide">Category</th>
+              <th class="eyebrow col-hide">Author</th><th class="eyebrow col-hide">Slug</th><th class="eyebrow num">Edited</th>
+            </tr></thead>
+            <tbody id="article-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <div class="foot"><span class="eyebrow">Artical · direction prototype</span><span class="eyebrow">Midnight · #0E1B3A</span></div>
+  </div>
+</div>
+
+<!--
+  Profile dialogs. Both map to the Kratos settings flow the app already
+  has (/auth/settings): group `profile` (name, email — username is the
+  login identifier and is locked) and group `password`.
+-->
+<dialog class="dialog" id="dlg-profile" aria-labelledby="dlg-profile-title">
+  <form method="dialog">
+    <div class="dialog-head">
+      <div>
+        <h2 id="dlg-profile-title">Edit profile</h2>
+        <p class="sub">How you appear to other people on this site.</p>
+      </div>
+      <button class="icon-btn" value="cancel" formnovalidate aria-label="Close"><svg><use href="#i-close"/></svg></button>
+    </div>
+
+    <div class="field">
+      <label for="pf-name">Full name</label>
+      <input id="pf-name" name="name" value="Sokha Chan" maxlength="120" required autocomplete="name">
+    </div>
+    <div class="field">
+      <label for="pf-email">Contact email</label>
+      <input id="pf-email" name="email" type="email" value="sokha@example.com" maxlength="254" required autocomplete="email" aria-describedby="pf-email-hint">
+      <p class="hint" id="pf-email-hint">Contact information and where password-reset links go. It is not how you sign in.</p>
+    </div>
+    <div class="field">
+      <label for="pf-user">Username</label>
+      <div class="input-wrap">
+        <input id="pf-user" value="sokha" readonly aria-describedby="pf-user-hint">
+        <svg aria-hidden="true"><use href="#i-lock"/></svg>
+      </div>
+      <p class="hint" id="pf-user-hint">Your sign-in name and public author URL. It can't be changed.</p>
+    </div>
+
+    <div class="dialog-actions">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="save">Save profile</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="dialog" id="dlg-password" aria-labelledby="dlg-password-title">
+  <form method="dialog">
+    <div class="dialog-head">
+      <div>
+        <h2 id="dlg-password-title">Change password</h2>
+        <p class="sub">If you signed in more than 15 minutes ago, you'll be asked to sign in again first.</p>
+      </div>
+      <button class="icon-btn" value="cancel" formnovalidate aria-label="Close"><svg><use href="#i-close"/></svg></button>
+    </div>
+
+    <div class="field">
+      <label for="pw-new">New password</label>
+      <div class="input-wrap">
+        <input id="pw-new" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="pw-hint" style="padding-right:64px">
+        <button type="button" class="reveal" id="pw-reveal" aria-pressed="false">Show</button>
+      </div>
+      <p class="hint" id="pw-hint" aria-live="polite">At least 12 characters. It's also checked against passwords leaked in known breaches.</p>
+    </div>
+
+    <div class="dialog-actions">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="save" id="pw-save" disabled>Update password</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast-slot" aria-live="polite"></div>
+
+<script>
+  // ── Sample rows (rendered once; mobile shows a stacked meta line). ──
+  const rows = [
+    ['Why your next monitor might be OLED', 'draft', 'Hardware', 'dara', 'next-monitor-oled', '12 min ago'],
+    ['The quiet return of e-ink laptops', 'live', 'Hardware', 'sokha', 'e-ink-laptops', '2 h ago'],
+    ['Passkeys, one year in', 'live', 'Security', 'vanna', 'passkeys-one-year', 'yesterday'],
+    ['A field guide to USB-C cables', 'draft', 'Guides', 'dara', 'usb-c-field-guide', 'yesterday'],
+    ['What a 2 GB VPS can actually run', 'live', 'Cloud', 'sokha', '2gb-vps', '3 days ago'],
+    ['Local-first apps explained', 'live', 'Software', 'pisey', 'local-first-apps', '4 days ago'],
+    ['Repairing a phone with only a heat gun', 'live', 'Guides', 'vanna', 'heat-gun-repair', 'last week'],
+    ['Untitled draft', 'draft', '—', 'pisey', '—', 'last week'],
+    ['Are foldables finally boring?', 'live', 'Phones', 'dara', 'foldables-boring', '2 weeks ago'],
+    ['Self-hosting analytics without ClickHouse', 'live', 'Cloud', 'sokha', 'self-host-analytics', '2 weeks ago'],
+  ];
+  const pill = s => `<span class="pill ${s}">${s === 'live' ? 'Published' : 'Draft'}</span>`;
+  document.getElementById('article-rows').innerHTML = rows.map(([t, s, c, a, slug, ed]) => `
+    <tr>
+      <td><span class="title-cell">${t}</span>
+        <div class="row-meta">${pill(s)}<span class="subtle">${c} · ${a} · ${ed}</span></div></td>
+      <td class="col-status">${pill(s)}</td>
+      <td class="muted col-hide">${c}</td>
+      <td class="muted col-hide">${a}</td>
+      <td class="mono subtle col-hide">${slug}</td>
+      <td class="num subtle">${ed}</td>
+    </tr>`).join('');
+
+  // ── Pointer light: one rAF-throttled write per frame. Off for touch
+  //    devices and reduced motion. ──
+  const root = document.documentElement;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = matchMedia('(pointer: fine)').matches;
+  let frame = 0, px = -9999, py = -9999;
+
+  function paint() {
+    frame = 0;
+    root.style.setProperty('--mx', px + 'px');
+    root.style.setProperty('--my', py + 'px');
+    for (const card of document.querySelectorAll('.sidebar, main:not([hidden]) .card')) {
+      const r = card.getBoundingClientRect();
+      const x = px - r.left, y = py - r.top;
+      const near = x > -140 && y > -140 && x < r.width + 140 && y < r.height + 140;
+      card.classList.toggle('lit', near);
+      if (near) { card.style.setProperty('--x', x + 'px'); card.style.setProperty('--y', y + 'px'); }
+    }
+  }
+  if (finePointer && !reduce) {
+    addEventListener('pointermove', e => {
+      px = e.clientX; py = e.clientY;
+      document.body.classList.remove('pointer-away');
+      if (!frame) frame = requestAnimationFrame(paint);
+    }, { passive: true });
+    addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(paint); }, { passive: true });
+    document.addEventListener('pointerleave', () => {
+      document.body.classList.add('pointer-away');
+      document.querySelectorAll('.lit').forEach(c => c.classList.remove('lit'));
+    });
+  }
+
+  // Top bar hairline once content scrolls under it.
+  const onScroll = () => document.body.classList.toggle('scrolled', scrollY > 4);
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+  // ── Drawer menu (below 1024px). Closed drawer is `inert`, so its links
+  //    are not tabbable while off-screen. ──
+  const drawerMQ = matchMedia('(max-width: 1023px)');
+  const sidebar = document.getElementById('sidebar');
+  const menuBtn = document.getElementById('menu-btn');
+  function setMenu(open) {
+    document.body.classList.toggle('menu-open', open);
+    menuBtn.setAttribute('aria-expanded', open);
+    sidebar.inert = drawerMQ.matches && !open;
+    if (open) sidebar.querySelector('[aria-current="page"]')?.focus();
+    else if (drawerMQ.matches && sidebar.contains(document.activeElement)) menuBtn.focus();
+  }
+  menuBtn.addEventListener('click', () => setMenu(true));
+  document.getElementById('close-btn').addEventListener('click', () => setMenu(false));
+  document.getElementById('backdrop').addEventListener('click', () => setMenu(false));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) setMenu(false); });
+  drawerMQ.addEventListener('change', () => setMenu(false));
+  setMenu(false);
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));
+
+  // ── Prototype-only view switching. ──
+  function show(view) {
+    for (const m of document.querySelectorAll('main')) m.hidden = m.id !== view;
+    for (const a of document.querySelectorAll('.nav a[data-view]')) {
+      if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+    scrollTo({ top: 0 });
+  }
+  document.querySelectorAll('.nav a').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault();
+    if (a.dataset.view) show(a.dataset.view);
+    setMenu(false);
+  }));
+  document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
+  document.querySelectorAll('.segmented').forEach(g => g.addEventListener('click', e => {
+    if (e.target.tagName !== 'BUTTON') return;
+    g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === e.target));
+  }));
+
+  // ── Toast (prototype feedback only). ──
+  const toastSlot = document.getElementById('toast-slot');
+  let toastTimer;
+  function toast(text) {
+    toastSlot.innerHTML = `<div class="toast">${text}</div>`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastSlot.innerHTML = ''; }, 2600);
+  }
+
+  // ── Profile dropdown: menu-button pattern. Arrow keys move, Escape and
+  //    a click elsewhere close, focus returns to the button. ──
+  const profileBtn = document.getElementById('profile-btn');
+  const profileMenu = document.getElementById('profile-menu');
+  const items = () => [...profileMenu.querySelectorAll('[role="menuitem"]')];
+  function setProfileMenu(open, { focusButton = false } = {}) {
+    profileMenu.hidden = !open;
+    profileBtn.setAttribute('aria-expanded', open);
+    if (open) items()[0].focus();
+    else if (focusButton) profileBtn.focus();
+  }
+  profileBtn.addEventListener('click', () => setProfileMenu(profileMenu.hidden));
+  profileBtn.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setProfileMenu(true); if (e.key === 'ArrowUp') items().at(-1).focus(); }
+  });
+  profileMenu.addEventListener('keydown', e => {
+    const list = items(), i = list.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
+    else if (e.key === 'End') { e.preventDefault(); list.at(-1).focus(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); setProfileMenu(false, { focusButton: true }); }
+    else if (e.key === 'Tab') setProfileMenu(false);
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!profileMenu.hidden && !e.target.closest('.profile')) setProfileMenu(false);
+  });
+
+  // Menu items that open a dialog.
+  profileMenu.querySelectorAll('[data-dialog]').forEach(item => item.addEventListener('click', () => {
+    setProfileMenu(false);
+    const dlg = document.getElementById(item.dataset.dialog);
+    dlg.querySelector('form').reset();
+    dlg.showModal();
+  }));
+  document.getElementById('sign-out').addEventListener('click', () => {
+    setProfileMenu(false, { focusButton: true });
+    toast('Signing out… (prototype — nothing happens)');
+  });
+
+  // Dialogs: close on backdrop click; on close, report and return focus.
+  const SAVED = { 'dlg-profile': 'Profile saved', 'dlg-password': 'Password updated' };
+  document.querySelectorAll('dialog.dialog').forEach(dlg => {
+    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close('cancel'); });
+    dlg.addEventListener('close', () => {
+      if (dlg.returnValue === 'save') toast(SAVED[dlg.id]);
+      dlg.returnValue = '';
+      profileBtn.focus();
+    });
+  });
+
+  // Password: live length hint, show/hide, save enabled at 12+.
+  const pw = document.getElementById('pw-new');
+  const pwHint = document.getElementById('pw-hint');
+  const pwSave = document.getElementById('pw-save');
+  const PW_HINT = pwHint.textContent;
+  function checkPw() {
+    const n = pw.value.length;
+    pwSave.disabled = n < 12;
+    pwHint.classList.toggle('ok', n >= 12);
+    pwHint.textContent = n === 0 ? PW_HINT : n < 12 ? `${12 - n} more character${12 - n === 1 ? '' : 's'} needed.` : 'Long enough. Kratos checks it against known breaches when you save.';
+  }
+  pw.addEventListener('input', checkPw);
+  const reveal = document.getElementById('pw-reveal');
+  document.getElementById('dlg-password').querySelector('form').addEventListener('reset', () => setTimeout(() => {
+    pw.type = 'password'; reveal.textContent = 'Show'; reveal.setAttribute('aria-pressed', 'false');
+    checkPw();
+  }));
+  reveal.addEventListener('click', () => {
+    const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    reveal.textContent = show ? 'Hide' : 'Show';
+    reveal.setAttribute('aria-pressed', show);
+  });
+</script>
+</body>
+</html>

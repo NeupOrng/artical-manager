@@ -225,7 +225,8 @@ admins get `scope: "site"`.
     "daily": [ { "date": "2026-08-14", "views": 40 } ],       // dense
     "topArticles": [
       { "articleId": "…", "title": "…", "slug": "…", "authorName": "…",
-        "categoryName": "Guides", "publishedAt": "…", "views": 612,
+        "categoryName": "Guides", "publishedAt": "…",
+        "coverThumbnail": "https://…/thumb.webp", "views": 612,
         "daily": [3, 5, 9] }                         // aligned to readership.daily
     ],
     "byCategory": [                                  // article views only; shares sum to exactly 1
@@ -254,6 +255,7 @@ Rules worth knowing:
 - **Sources** collapse hostnames (`l.facebook.com`, `m.facebook.com` →
   `facebook.com`); `Direct / internal` is everything without an external
   referrer, same-site navigation included.
+- **`coverThumbnail`** is the 400×225 `thumb` rendition, falling back to the original cover while the worker is still deriving it (a few seconds after upload). For previews only — never use it as og:image.
 - Umami reports are cached for 60 s, so a view appears within a minute.
 
 ---

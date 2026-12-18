@@ -52,7 +52,7 @@ async function submit() {
       </p>
       <button
         type="button"
-        class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover"
+        class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover"
         @click="inviting = !inviting"
       >
         {{ inviting ? 'Cancel' : 'Invite an author' }}
@@ -108,7 +108,7 @@ async function submit() {
         <div class="sm:col-span-2">
           <button
             type="submit"
-            class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+            class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
             :disabled="submitting"
           >
             {{ submitting ? 'Adding…' : 'Add and get link' }}
@@ -117,7 +117,7 @@ async function submit() {
       </form>
     </section>
 
-    <div v-if="authorStatus === 'pending' && !authors.length" class="h-24 animate-pulse rounded-lg border border-border bg-bg-sunken" />
+    <SkeletonList v-if="authorStatus === 'pending' && !authors.length" :rows="3" status="Loading this site's people" />
     <LoadFailure v-else-if="authorError" what="this site's people" :error="authorError" @retry="refreshAuthors()" />
     <p
       v-else-if="!authors.length"

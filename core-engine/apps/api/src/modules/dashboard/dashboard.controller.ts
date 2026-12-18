@@ -250,6 +250,7 @@ export function toAnalyticsDto(a: DashboardAnalytics): DashboardAnalyticsDto {
             authorName: t.article.authorName,
             categoryName: t.article.categoryName,
             publishedAt: t.article.publishedAt.toISOString(),
+            coverThumbnail: t.article.coverThumbnail,
             views: t.views,
             daily: t.daily,
           })),

@@ -98,7 +98,7 @@ useHead({ title: 'Platform admins · Artical' })
       </div>
       <button
         type="button"
-        class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover"
+        class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover"
         @click="inviting = !inviting"
       >
         {{ inviting ? 'Cancel' : 'Invite a platform admin' }}
@@ -155,7 +155,7 @@ useHead({ title: 'Platform admins · Artical' })
         <div class="sm:col-span-2">
           <button
             type="submit"
-            class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+            class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
             :disabled="submitting"
           >
             {{ submitting ? 'Adding…' : 'Add and get link' }}
@@ -165,9 +165,7 @@ useHead({ title: 'Platform admins · Artical' })
     </section>
 
     <div class="mt-6">
-      <div v-if="status === 'pending' && !admins.length" class="animate-pulse space-y-2">
-        <div v-for="n in 3" :key="n" class="h-12 rounded-md border border-border bg-panel" />
-      </div>
+      <SkeletonList v-if="status === 'pending' && !admins.length" :rows="3" actions status="Loading platform admins" />
 
       <LoadFailure v-else-if="error" what="the platform admins" :error="error" @retry="refresh()" />
 

@@ -40,7 +40,20 @@ useHead({ title: computed(() => `${site.value?.name ?? 'Site'} · Artical`) })
       ← All sites
     </NuxtLink>
 
-    <div v-if="listStatus === 'pending' && !site" class="mt-4 h-24 animate-pulse rounded-lg border border-border bg-bg-sunken" />
+    <!-- The site's header and tab bar, before the site loads. -->
+    <div v-if="listStatus === 'pending' && !site" class="mt-4" aria-busy="true">
+      <p class="sr-only" role="status">Loading the site</p>
+      <div aria-hidden="true">
+        <div class="skeleton h-7 w-56" />
+        <div class="skeleton mt-2.5 h-3.5 w-44" />
+        <div class="mt-6 flex w-fit gap-1 rounded-md border border-border bg-panel p-0.5">
+          <div v-for="n in 4" :key="n" class="skeleton h-8 w-24 rounded-[5px]" />
+        </div>
+        <div class="mt-6 max-w-xl">
+          <SkeletonForm :fields="3" status="" />
+        </div>
+      </div>
+    </div>
 
     <LoadFailure v-else-if="listError" class="mt-4" what="this site" :error="listError" @retry="refreshList()" />
 

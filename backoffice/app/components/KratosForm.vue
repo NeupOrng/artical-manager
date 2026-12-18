@@ -24,8 +24,14 @@ const props = withDefaults(
     /** Kratos node groups to render. Omit for all of them. */
     groups?: string[]
     submitLabel?: string
+    /**
+     * Field names shown but not editable (`readonly`, so still SUBMITTED —
+     * a disabled input is dropped from the POST and Kratos would reject the
+     * missing required trait). Cosmetic: Kratos is what accepts or refuses.
+     */
+    readonlyNames?: string[]
   }>(),
-  { groups: undefined, submitLabel: undefined },
+  { groups: undefined, submitLabel: undefined, readonlyNames: () => [] },
 )
 
 const visibleNodes = computed<UiNode[]>(() => {
@@ -36,6 +42,36 @@ const visibleNodes = computed<UiNode[]>(() => {
   return all.filter(n => keep.has(n.group))
 })
 
+/**
+ * Feedback while the browser posts to Kratos. The submit is still native: this
+ * only marks it pending and blocks a second submit. The button is NOT
+ * disabled — a disabled submitter is left out of the POST, and Kratos needs
+ * its `method` name/value to know which method was used.
+ */
+const submitting = ref(false)
+function onSubmit(event: SubmitEvent) {
+  if (submitting.value) {
+    event.preventDefault()
+    return
+  }
+  submitting.value = true
+}
+// Back/forward cache can restore the page mid-"submitting"; reset it then.
+const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) submitting.value = false }
+onMounted(() => window.addEventListener('pageshow', onPageShow))
+onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow))
+
+/** "Sign in" → "Signing in…", for the button's pending label. */
+const PENDING: Record<string, string> = {
+  'Sign in': 'Signing in…',
+  'Sign in with password': 'Signing in…',
+  'Send the link': 'Sending…',
+  'Save profile': 'Saving…',
+  'Update password': 'Updating…',
+  Save: 'Saving…',
+}
+const pendingLabel = (label: string) => PENDING[label] ?? 'Working…'
+
 const messageClass = (type: string) =>
   type === 'error'
     ? 'border-border bg-danger-surface text-danger'
@@ -43,7 +79,13 @@ const messageClass = (type: string) =>
 </script>
 
 <template>
-  <form :action="flow.ui.action" :method="flow.ui.method" class="space-y-4">
+  <form
+    :action="flow.ui.action"
+    :method="flow.ui.method"
+    class="space-y-4"
+    :aria-busy="submitting || undefined"
+    @submit="onSubmit"
+  >
     <!-- Flow-level messages: "invalid credentials", "a recovery link was sent". -->
     <p
       v-for="message in flow.ui.messages ?? []"
@@ -75,9 +117,17 @@ const messageClass = (type: string) =>
         type="submit"
         :name="node.attributes.name"
         :value="node.attributes.value as string"
-        class="w-full rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover"
+        class="flex w-full items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover"
+        :class="submitting && 'cursor-progress opacity-80 hover:bg-primary'"
+        :aria-disabled="submitting || undefined"
       >
-        {{ submitLabel ?? node.meta?.label?.text ?? 'Continue' }}
+        <template v-if="submitting">
+          <Spinner :size="14" />
+          {{ pendingLabel(submitLabel ?? node.meta?.label?.text ?? '') }}
+        </template>
+        <template v-else>
+          {{ submitLabel ?? node.meta?.label?.text ?? 'Continue' }}
+        </template>
       </button>
 
       <div v-else-if="node.attributes.node_type === 'input'">
@@ -93,9 +143,10 @@ const messageClass = (type: string) =>
           :type="node.attributes.type"
           :required="node.attributes.required"
           :disabled="node.attributes.disabled"
+          :readonly="readonlyNames.includes(node.attributes.name ?? '') || undefined"
           :autocomplete="node.attributes.autocomplete"
           :value="node.attributes.value"
-          class="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-[0.8125rem] transition-colors placeholder:text-fg-subtle hover:border-border-strong focus:border-accent disabled:opacity-50"
+          class="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-[0.8125rem] transition-colors placeholder:text-fg-subtle hover:border-border-strong focus:border-accent disabled:opacity-50 read-only:cursor-default read-only:font-mono read-only:text-fg-subtle read-only:hover:border-border"
         >
         <!-- Field-level messages name the problem, e.g. which rule a password
              failed. Kratos writes these; do not paraphrase them. -->

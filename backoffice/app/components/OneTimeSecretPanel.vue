@@ -93,7 +93,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
     <button
       type="button"
-      class="mt-4 rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover"
+      class="mt-4 rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover"
       @click="emit('stored')"
     >
       I've stored it

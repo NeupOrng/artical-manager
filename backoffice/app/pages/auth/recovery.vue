@@ -28,9 +28,7 @@ useHead({ title: 'Reset your password · Artical' })
       username.
     </p>
 
-    <p v-if="!flow" class="mt-6 text-[0.8125rem] text-fg-muted">
-      Starting…
-    </p>
+    <KratosFormSkeleton v-if="!flow" class="mt-6" :fields="1" status="Preparing password reset…" />
 
     <KratosForm v-else :flow="flow" class="mt-6" submit-label="Send the link" />
 

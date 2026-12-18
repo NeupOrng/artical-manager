@@ -36,9 +36,7 @@ useHead({ title: 'Account · Artical' })
       visibility — lives with your author record.
     </p>
 
-    <p v-if="!flow" class="mt-8 text-[0.8125rem] text-fg-muted">
-      Loading…
-    </p>
+    <KratosFormSkeleton v-if="!flow" class="mt-8" :fields="3" status="Loading your account settings…" />
 
     <template v-else>
       <section v-if="hasProfile" class="mt-8 rounded-lg border border-border bg-panel p-5">

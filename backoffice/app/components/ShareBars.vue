@@ -30,7 +30,7 @@ const pct = (share: number) => {
         <span class="tnum shrink-0 text-fg-muted">{{ pct(item.share) }}</span>
       </div>
       <div class="mt-1 h-1.5 rounded-full bg-bg-sunken" aria-hidden="true">
-        <div class="h-full rounded-full bg-accent" :style="{ width: `${Math.max(item.share * 100, 1.5)}%` }" />
+        <div class="h-full rounded-full bg-primary" :style="{ width: `${Math.max(item.share * 100, 1.5)}%` }" />
       </div>
     </li>
   </ul>

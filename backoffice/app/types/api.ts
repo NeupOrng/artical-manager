@@ -284,6 +284,11 @@ export interface TopArticle {
   categoryName: string | null
   /** ISO 8601 UTC. */
   publishedAt: string
+  /**
+   * The cover's 400×225 `thumb` rendition, else the original cover URL while
+   * it is still being derived; null when there is no cover. Previews only.
+   */
+  coverThumbnail: string | null
   views: number
   /** Views per day, aligned to `readership.daily`. */
   daily: number[]

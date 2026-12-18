@@ -47,7 +47,7 @@ useHead({ title: 'Site settings · Artical' })
       Site settings
     </h1>
 
-    <div v-if="status === 'pending' && !data" class="mt-6 h-40 animate-pulse rounded-lg border border-border bg-bg-sunken" />
+    <SkeletonForm v-if="status === 'pending' && !data" class="mt-6" :fields="3" status="Loading the site settings" />
 
     <LoadFailure v-else-if="error" class="mt-6" what="the site settings" :error="error" @retry="refresh()" />
 
@@ -87,7 +87,7 @@ useHead({ title: 'Site settings · Artical' })
 
       <button
         type="submit"
-        class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+        class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
         :disabled="!dirty || saving"
       >
         {{ saving ? 'Saving…' : 'Save changes' }}

@@ -571,6 +571,10 @@ export class DrizzleArticleRepository implements ArticleRepository {
           categoryName: categories.name,
           categoryDeletedAt: categories.deletedAt,
           publishedAt: articles.publishedAt,
+          coverImage: articles.coverImage,
+          // Scalar subquery, not a join: two media rows sharing a url would
+          // multiply article rows and inflate the published counts.
+          thumbUrl: sql<string | null>`(select ${media.variants} -> 'thumb' ->> 'url' from ${media} where ${media.tenantId} = ${tenantId} and ${media.url} = ${articles.coverImage} limit 1)`,
         })
         .from(articles)
         // Scoped on both sides, as everywhere: an id-only join is how another
@@ -591,6 +595,7 @@ export class DrizzleArticleRepository implements ArticleRepository {
         categoryRetired: r.categoryDeletedAt !== null,
         // Published rows always carry published_at — the aggregate sets it.
         publishedAt: r.publishedAt ?? new Date(0),
+        coverThumbnail: r.thumbUrl ?? r.coverImage ?? null,
       }));
     });
   }

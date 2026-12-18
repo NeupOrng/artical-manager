@@ -215,7 +215,7 @@ useHead({ title: 'Authors' })
       <button
         v-if="mayInvite || isPlatform"
         type="button"
-        class="rounded-md bg-accent px-3 py-2 text-sm font-medium text-on-accent disabled:opacity-50"
+        class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-fg disabled:opacity-50"
         :disabled="awaitingSite"
         @click="inviting = !inviting"
       >
@@ -351,7 +351,7 @@ useHead({ title: 'Authors' })
         <div class="sm:col-span-2">
           <button
             type="submit"
-            class="rounded-md bg-accent px-3 py-2 text-sm font-medium text-on-accent disabled:opacity-50"
+            class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-fg disabled:opacity-50"
             :disabled="submitting"
           >
             {{ submitting ? 'Adding…' : 'Add and get link' }}
@@ -370,9 +370,7 @@ useHead({ title: 'Authors' })
         Could not load this list. {{ parse(loadError).message }}
       </p>
 
-      <p v-else-if="loadState === 'pending'" class="py-16 text-center text-sm text-muted">
-        Loading…
-      </p>
+      <SkeletonList v-else-if="loadState === 'pending'" :rows="3" :bordered="false" actions detail status="Loading authors" />
 
       <p v-else-if="!authors.length" class="py-16 text-center text-sm text-muted">
         Nobody has access yet.

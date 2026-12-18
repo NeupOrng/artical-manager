@@ -272,7 +272,7 @@ useHead({ title: 'Categories · Artical' })
       <button
         v-if="mayEdit && !creating"
         type="button"
-        class="rounded-md bg-accent px-3 py-2 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover"
+        class="rounded-md bg-primary px-3 py-2 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover"
         @click="openCreate"
       >
         New category
@@ -377,7 +377,7 @@ useHead({ title: 'Categories · Artical' })
         <button
           type="submit"
           :disabled="createBusy || !draft.name.trim()"
-          class="rounded-md bg-accent px-3 py-1.5 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+          class="rounded-md bg-primary px-3 py-1.5 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
         >
           {{ createBusy ? 'Creating…' : 'Create category' }}
         </button>
@@ -392,9 +392,7 @@ useHead({ title: 'Categories · Artical' })
     </form>
 
     <!-- States -->
-    <div v-if="status === 'pending'" class="mt-4 animate-pulse space-y-2">
-      <div v-for="n in 4" :key="n" class="h-14 rounded-md border border-border bg-panel" />
-    </div>
+    <SkeletonList v-if="status === 'pending'" class="mt-4" :rows="3" shape="category" status="Loading categories" />
 
     <div
       v-else-if="error"
@@ -495,7 +493,7 @@ useHead({ title: 'Categories · Artical' })
             <button
               type="submit"
               :disabled="editBusy || !edit.name.trim() || !edit.slug.trim()"
-              class="rounded-md bg-accent px-3 py-1.5 text-[0.8125rem] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50"
+              class="rounded-md bg-primary px-3 py-1.5 text-[0.8125rem] font-medium text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
             >
               {{ editBusy ? 'Saving…' : 'Save' }}
             </button>
